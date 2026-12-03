@@ -63,7 +63,7 @@
               <!-- 批次信息预览 -->
               <view v-if="form.batchInfo" class="batch-preview">
                 <view class="batch-info-row">
-                  <text class="info-label">接收日期:</text>
+                  <text class="info-label">剥制日期:</text>
                   <text class="info-value">{{ form.batchInfo.receiveDate }}</text>
                 </view>
                 <view class="batch-info-row">

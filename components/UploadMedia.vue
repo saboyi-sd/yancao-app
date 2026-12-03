@@ -56,6 +56,8 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue';
+import { getUploadUrl } from '@/utils/serverConfig.js';
+import { getAuthHeader, getBearerToken } from '@/utils/auth.js';
 
 const props = defineProps({
   maxCount: {
@@ -99,8 +101,7 @@ const localFiles = ref([]);
 // 外部设置的文件列表
 const externalFiles = ref([]);
 
-const BASE_URL = 'http://192.168.179.185:8081/api';
-const fullUploadUrl = computed(() => props.uploadUrl || `${BASE_URL}/upload`);
+const fullUploadUrl = computed(() => props.uploadUrl || getUploadUrl());
 
 // 计算属性：合并显示的文件列表
 const displayFiles = computed(() => {
@@ -508,6 +509,10 @@ const uploadFileH5 = (file, index) => {
     };
 
     xhr.open('POST', fullUploadUrl.value);
+    const authorization = getBearerToken();
+    if (authorization) {
+      xhr.setRequestHeader('Authorization', authorization);
+    }
     xhr.send(formData);
   });
 };
@@ -518,6 +523,7 @@ const uploadFileApp = (file, index) => {
     url: fullUploadUrl.value,
     filePath: file.localFilePath,
     name: 'file',
+    header: getAuthHeader(),
     formData: { 
       type: 'file',
       originalFileName: file.selectedFileName // 传递原始文件名给服务器

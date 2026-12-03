@@ -90,9 +90,17 @@ import { getLearnResource } from '@/api/learn.js'
 const categoryId = ref(null)
 const categoryName = ref('')
 
+const safeDecode = (value) => {
+  try {
+    return decodeURIComponent(value || '')
+  } catch (error) {
+    return value || ''
+  }
+}
+
 onLoad((options) => {
   categoryId.value = Number(options.categoryId)
-  categoryName.value = options.title || '学习资源'
+  categoryName.value = safeDecode(options.title) || '学习资源'
   loadResourceList()
 })
 

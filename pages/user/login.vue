@@ -9,6 +9,28 @@
       <view class="subtitle">制丝车间管理系统</view>
     </view>
 
+    <view class="server-settings">
+      <view class="server-title">服务器地址</view>
+      <view class="server-input-box">
+        <input
+          v-model="serverAddress"
+          class="server-input"
+          placeholder="例如 192.168.1.20:8081"
+          placeholder-class="server-placeholder"
+          confirm-type="done"
+          @confirm="saveServerAddress"
+        />
+      </view>
+      <u-button
+        text="保存并测试"
+        type="primary"
+        size="small"
+        :loading="serverSaving"
+        @click="saveServerAddress"
+      />
+      <view class="server-hint">手机需和离线电脑连接同一局域网</view>
+    </view>
+
     <!-- 登录表单 -->
     <view class="login-form">
       <u-form :model="form" ref="uFormRef">
@@ -16,8 +38,8 @@
         <view class="input-group">
           <u-icon name="account" color="#25b579" size="24"></u-icon>
           <u-input
-            v-model="form.userId"
-            placeholder="请输入账号"
+            v-model="form.account"
+            placeholder="请输入工号或手机号"
             :border="false"
             placeholderClass="placeholder"
             :customStyle="{flex: 1, marginLeft: '10rpx'}"
@@ -70,10 +92,18 @@
 import { ref, reactive } from 'vue'
 import { loginApi } from '@/api/auth'
 import { mqttClient } from '@/utils/MqttService.js'
+import {
+  getApiUrl,
+  getServerOrigin,
+  normalizeServerOrigin,
+  setServerOrigin
+} from '@/utils/serverConfig.js'
 
 const loading = ref(false)
+const serverSaving = ref(false)
+const serverAddress = ref(getServerOrigin())
 const form = reactive({
-  userId: '',
+  account: '',
   password: ''
 })
 
@@ -100,10 +130,64 @@ const toRegister = () => {
   })
 }
 
+const saveServerAddress = () => {
+  const normalized = normalizeServerOrigin(serverAddress.value)
+  if (!normalized) {
+    uni.showToast({ title: '请输入正确的服务器IP和端口', icon: 'none' })
+    return
+  }
+
+  serverSaving.value = true
+  setServerOrigin(normalized)
+  serverAddress.value = normalized
+  mqttClient.disconnect()
+  const testUrl = getApiUrl('/api/health')
+
+  uni.request({
+    url: testUrl,
+    method: 'GET',
+    timeout: 5000,
+    success: (res) => {
+      if (res.statusCode === 200 && res.data?.code === 200) {
+        uni.showToast({ title: '服务器连接成功', icon: 'success' })
+      } else {
+        uni.showModal({
+          title: '服务器响应异常',
+          content: `请求地址：${testUrl}\nHTTP状态：${res.statusCode}`,
+          showCancel: false
+        })
+      }
+    },
+    fail: (err) => {
+      const message = err?.errMsg || 'request:fail'
+      console.error('服务器连接测试失败:', testUrl, err)
+      uni.showModal({
+        title: '连接失败',
+        content: `请求地址：${testUrl}\n错误信息：${message}`,
+        showCancel: false
+      })
+    },
+    complete: () => {
+      serverSaving.value = false
+    }
+  })
+}
+
+const connectMqttInBackground = (userId) => {
+  mqttClient.connect()
+    .then(() => mqttClient.subscribe(`workshop/${userId}/notice`, (message, topic) => {
+      console.log('收到个人通知:', message)
+      uni.$emit('new-message', { message, topic })
+    }))
+    .catch((error) => {
+      console.warn('MQTT连接失败，不影响登录:', error)
+    })
+}
+
 // 登录
 const login = async () => {
-  if (!form.userId.trim()) {
-    uni.showToast({ title: '请输入账号', icon: 'none' })
+  if (!form.account.trim()) {
+    uni.showToast({ title: '请输入工号或手机号', icon: 'none' })
     return
   }
   if (!form.password.trim()) {
@@ -120,21 +204,11 @@ const login = async () => {
     // 保存用户信息
     uni.setStorageSync('token', res.token)
     uni.setStorageSync('userId', userId)
-    uni.setStorageSync('userInfo', res.user)
+    uni.setStorageSync('userInfo', res.userInfo)
+
+    console.log('登录成功:', uni.getStorageSync('userInfo'))
     
-    // 连接MQTT
-    await mqttClient.connect()
-    
-    // 订阅个人通知主题
-    await mqttClient.subscribe(`workshop/${userId}/notice`, (message, topic) => {
-      console.log('收到个人通知:', message)
-      uni.showToast({
-        title: '收到新消息',
-        icon: 'none'
-      })
-      
-      uni.$emit('new-message', { message, topic })
-    })
+    connectMqttInBackground(userId)
     
     // 登录成功提示
     uni.showToast({
@@ -190,6 +264,49 @@ const login = async () => {
 /* 表单样式 */
 .login-form {
   flex: 1;
+}
+
+.server-settings {
+  margin-bottom: 30rpx;
+  padding: 22rpx;
+  background: #fff;
+  border: 1rpx solid #e4e7ed;
+  border-radius: 12rpx;
+}
+
+.server-title {
+  margin-bottom: 16rpx;
+  color: #303133;
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.server-input-box {
+  display: flex;
+  align-items: center;
+  min-height: 80rpx;
+  padding: 0 20rpx;
+  margin-bottom: 16rpx;
+  background: #fff;
+  border: 1rpx solid #dcdfe6;
+  border-radius: 10rpx;
+}
+
+.server-input {
+  width: 100%;
+  height: 80rpx;
+  color: #303133;
+  font-size: 28rpx;
+}
+
+.server-placeholder {
+  color: #b7bcc5;
+}
+
+.server-hint {
+  margin-top: 12rpx;
+  color: #909399;
+  font-size: 22rpx;
 }
 
 .input-group {

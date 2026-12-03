@@ -76,7 +76,7 @@
           <text class="info-value">{{ userInfo.phone || '未绑定' }}</text>
         </view>
         <view class="info-item">
-          <text class="info-label">车间</text>
+          <text class="info-label">班组</text>
           <text class="info-value">{{ userInfo.department || '暂无' }}</text>
         </view>
         <view class="info-item">
@@ -131,11 +131,11 @@ onMounted(() => {
 const loadUserInfo = () => {
   const user = uni.getStorageSync('userInfo') || {}
   userInfo.value = {
-    name: user.name || '',
+    name: user.username || '',
     phone: user.phone || '',
     role: user.role || '',
-    department: user.department || '',
-    position: user.position || '',
+    department: user.className || '',
+    position: user.mangerName || '',
     line: user.line || '',
     support_position: user.support_position || ''
   }

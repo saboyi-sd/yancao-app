@@ -43,7 +43,10 @@
           :max-count="1"
           class="upload-card-item"
         />
-        <text class="upload-label">规定的预填充值照片</text>
+        <text class="upload-label">规定预填充值
+          <text v-if="brandInfo.materialCode" class="brand-info"> (加料编码: {{ brandInfo.materialCode }})</text>
+          <text v-if="brandInfo.materialRatio" class="brand-info"> (加料比例: {{ brandInfo.materialRatio }})</text>
+        </text>
         <UploadImage
           ref="preFillUploadRef"
           title="添加预填充值照片"
@@ -277,7 +280,7 @@ import WorkOrderInfoCard from '@/components/orderInfo.vue';
 import UploadImage from '@/components/UploadImage.vue';
 
 import VerifyButton from '@/components/VerifyButton.vue';
-import { submitMaterialCheck, byBatchIdAndSegment, insertTobaccoDustStats, queryTobaccoDustStatsByBatchNo } from '@/api/production.js';
+import { submitMaterialCheck, byBatchIdAndSegment, insertTobaccoDustStats, queryTobaccoDustStatsByBatchNo, getBrandVersion } from '@/api/production.js';
 import { formatDate } from '@/utils/date.js';
 import AccuracyCalculatorNew from '@/components/AccuracyCalculatorNew.vue';
 
@@ -361,6 +364,9 @@ const showShiftPicker = ref(false);
 const showDatePicker = ref(false);
 const showTimePicker = ref(false);
 const showTransferDatePicker = ref(false);
+
+// 品牌信息（加香编码和加料编码）
+const brandInfo = ref({});
 
 const initDateColumns = () => {
   const dates = [];
@@ -639,6 +645,8 @@ onLoad(async (options) => {
     // 查询并回显烟沫统计数据
     await queryAndDisplayTobaccoDustStats(myOrder.value.batchNo);
   }
+  const info = await getBrandVersion(myOrder.value.batchNo);
+  brandInfo.value = info;
 });
 
 onMounted(async () => {
@@ -1034,4 +1042,12 @@ const handleValidate = (data) => {
 .form-item-row { flex-direction: row; align-items: center; gap: 10rpx; }
 .form-row { display: flex; width: 100%; gap: 16rpx; }
 .form-col-50 { flex: 1; }
+
+/* 品牌信息样式 */
+.brand-info {
+  font-size: 24rpx;
+  color: #F53F3F;
+  margin-left: 8rpx;
+  font-weight: 500;
+}
 </style>

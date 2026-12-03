@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="format-detection" content="telephone=no">
+  <title>PDF阅读</title>
+  <link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+  <header class="toolbar">
+    <div id="document-title" class="document-title">PDF文档</div>
+    <div class="zoom-controls">
+      <button id="zoom-out" class="toolbar-button" type="button" aria-label="缩小">−</button>
+      <span id="zoom-label" class="zoom-label">100%</span>
+      <button id="zoom-in" class="toolbar-button" type="button" aria-label="放大">+</button>
+    </div>
+  </header>
+
+  <main id="scroll-container" class="scroll-container">
+    <div id="pages" class="pages"></div>
+
+    <div id="loading" class="state-layer">
+      <div class="state-card">
+        <div class="loading-spinner" aria-hidden="true"></div>
+        <p id="loading-message">正在加载文档...</p>
+      </div>
+    </div>
+
+    <div id="error" class="state-layer hidden">
+      <div class="state-card">
+        <p class="error-title">文档加载失败</p>
+        <p id="error-message" class="error-message"></p>
+        <button id="retry" class="retry-button" type="button">重新加载</button>
+      </div>
+    </div>
+  </main>
+
+  <div id="page-indicator" class="page-indicator">0 / 0</div>
+
+  <script src="pdf.min.js"></script>
+  <script src="viewer.js"></script>
+</body>
+</html>

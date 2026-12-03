@@ -11,7 +11,7 @@
       </view>
       <view class="meta-info">
         <text class="duration" v-if="type === 'VIDEO'">
-          时长: {{ formatTime(resource.duration || 0) }}
+          时长: {{ resource.duration || 0 }} 分钟
         </text>
         <text class="size" v-else-if="type === 'PDF' && resource.fileSize">
           大小: {{ formatFileSize(resource.fileSize) }}
@@ -24,24 +24,32 @@
       <!-- 视频播放器 -->
       <view v-if="type === 'VIDEO'" class="video-section">
         <video
+          :key="videoReloadKey"
+          id="learningVideo"
           class="video"
           :src="resource.fileUrl"
+          :poster="resource.coverUrl || ''"
           controls
+          object-fit="contain"
           :autoplay="false"
-          :show-center-play-btn="false"
+          :show-center-play-btn="true"
+          :show-play-btn="true"
+          :show-fullscreen-btn="true"
+          :enable-progress-gesture="true"
           @play="onPlay"
           @pause="onPause"
           @ended="onEnded"
+          @waiting="onVideoWaiting"
+          @playing="onVideoPlaying"
+          @loadedmetadata="onVideoLoaded"
+          @error="onVideoError"
         />
-        <view class="video-controls" v-if="!completed">
-          <button 
-            class="control-btn" 
-            @click="togglePlayback"
-            :class="isPlaying ? 'pause-btn' : 'play-btn'"
-          >
-            <text class="icon">{{ isPlaying ? '⏸️' : '▶️' }}</text>
-            {{ isPlaying ? '暂停' : '播放' }}
-          </button>
+        <view v-if="videoLoading" class="video-status">
+          <text class="video-loading-text">视频加载中...</text>
+        </view>
+        <view v-else-if="videoError" class="video-status">
+          <text class="video-error-text">视频加载失败，请检查网络后重试</text>
+          <button class="video-retry-btn" size="mini" @click="retryVideo">重新加载</button>
         </view>
       </view>
 
@@ -50,7 +58,7 @@
         <view class="pdf-preview" @click="openPDF">
           <view class="pdf-icon-container">
             <image 
-              src="/static/pdf-icon.png" 
+              src="/static/file-icons/pdf.png"
               class="pdf-icon"
               mode="aspectFit"
             />
@@ -69,34 +77,22 @@
           </view>
         </view>
         
-        <!-- 学习状态提示 -->
-        <view class="study-status" v-if="isStudying">
-          <text class="studying-text">⏱️ 正在学习，已学习 {{ formatTime(studySeconds) }}</text>
-        </view>
-        
-        <!-- 手动控制按钮 -->
         <view class="pdf-controls">
           <button 
             class="pdf-btn primary" 
             @click="openPDF"
+            :loading="pdfOpening"
+            :disabled="pdfOpening"
           >
             <text class="btn-icon">📄</text>
-            打开文档
-          </button>
-          <button 
-            class="pdf-btn secondary" 
-            @click="toggleStudy"
-            v-if="studyStarted"
-          >
-            <text class="btn-icon">{{ isStudying ? '⏸️' : '▶️' }}</text>
-            {{ isStudying ? '暂停学习' : '继续学习' }}
+            {{ pdfOpening ? '正在打开' : '打开文档' }}
           </button>
         </view>
       </view>
     </view>
 
     <!-- 学习进度卡片 -->
-    <view class="progress-card">
+    <view class="progress-card" v-if="type === 'VIDEO'">
       <view class="progress-header">
         <view class="progress-title-row">
           <text class="progress-title">学习进度</text>
@@ -137,7 +133,7 @@
     </view>
 
     <!-- 学习状态 -->
-    <view class="status-section">
+    <view class="status-section" v-if="type === 'VIDEO'">
       <view class="status-card" :class="{ completed: completed }">
         <view class="status-icon">
           <text v-if="completed">✅</text>
@@ -196,9 +192,10 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted } from 'vue'
 import { onLoad, onUnload, onShow, onHide } from '@dcloudio/uni-app'
 import { getLearnById } from'@/api/learn.js'
+import { post } from '@/utils/request.js'
 
 const id = ref(null)
 const type = ref('')
@@ -214,6 +211,10 @@ const isStudying = ref(false)
 const studyStarted = ref(false)
 const studyStartTime = ref(0)
 const backgroundStartTime = ref(0)
+const pdfOpening = ref(false)
+const videoLoading = ref(false)
+const videoError = ref(false)
+const videoReloadKey = ref(0)
 
 let timer = null
 const loadingPopup = ref(null)
@@ -259,7 +260,13 @@ const loadResource = async () => {
   try {
     showLoading('加载资源中...')
     const res = await getLearnById(id.value)
-    resource.value = res
+    resource.value = res || {}
+    if (resource.value.resourceType) {
+      type.value = String(resource.value.resourceType).toUpperCase()
+    }
+    if (resource.value.title) {
+      title.value = resource.value.title
+    }
     hideLoading()
   } catch (error) {
     hideLoading()
@@ -287,6 +294,8 @@ const hideLoading = () => {
 
 /** 打开 PDF 文档 */
 const openPDF = async () => {
+  if (pdfOpening.value) return
+
   if (!resource.value.fileUrl) {
     uni.showToast({
       title: '文档链接无效',
@@ -294,118 +303,58 @@ const openPDF = async () => {
     })
     return
   }
-  
-  showLoading('正在打开文档...')
-  
-  try {
-    // 如果还没开始学习，先开始学习记录
-    if (!studyStarted.value) {
-      await startStudy()
-    }
-    
-    // 标记为学习中
-    isStudying.value = true
-    studyStartTime.value = Date.now()
-    startStudyTimer()
-    
-    // 打开 PDF 文档
-    uni.openDocument({
-      filePath: resource.value.fileUrl,
-      fileType: 'pdf',
-      showMenu: true,
-      success: () => {
-        hideLoading()
-        uni.showToast({
-          title: '文档已打开',
-          icon: 'success'
-        })
-      },
-      fail: (err) => {
-        hideLoading()
-        console.error('打开文档失败:', err)
-        
-        // 尝试下载后打开
-        uni.showModal({
-          title: '提示',
-          content: '在线打开失败，是否尝试下载后再打开？',
-          success: (res) => {
-            if (res.confirm) {
-              downloadAndOpenPDF()
-            }
-          }
-        })
-      }
-    })
-  } catch (error) {
-    hideLoading()
-    console.error('打开文档异常:', error)
-    uni.showToast({
-      title: '打开失败',
-      icon: 'error'
-    })
-  }
-}
 
-/** 下载并打开 PDF */
-const downloadAndOpenPDF = async () => {
-  showLoading('正在下载文档...')
-  
+  pdfOpening.value = true
+
+  // #ifdef H5
   try {
-    const downloadTask = uni.downloadFile({
-      url: resource.value.fileUrl,
-      success: (downloadResult) => {
-        if (downloadResult.statusCode === 200) {
-          const tempFilePath = downloadResult.tempFilePath
-          
-          // 打开本地文档
-          uni.openDocument({
-            filePath: tempFilePath,
-            fileType: 'pdf',
-            showMenu: true,
-            success: () => {
-              hideLoading()
-            },
-            fail: (openErr) => {
-              hideLoading()
-              console.error('打开本地文档失败:', openErr)
-            }
-          })
-        } else {
-          hideLoading()
-          uni.showToast({
-            title: '下载失败',
-            icon: 'none'
-          })
-        }
-      },
-      fail: (downloadErr) => {
-        hideLoading()
-        console.error('下载失败:', downloadErr)
-        uni.showToast({
-          title: '下载失败，请检查网络',
-          icon: 'none'
-        })
-      }
-    })
-    
-    // 监听下载进度
-    downloadTask.onProgressUpdate((progress) => {
-      loadingText.value = `下载中 ${progress.progress}%`
-    })
+    const openedWindow = window.open(resource.value.fileUrl, '_blank', 'noopener,noreferrer')
+    if (!openedWindow) {
+      const link = document.createElement('a')
+      link.href = resource.value.fileUrl
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      link.click()
+    }
   } catch (error) {
-    hideLoading()
-    console.error('下载异常:', error)
+    console.error('打开文档失败:', error)
+    uni.showToast({
+      title: '文档打开失败',
+      icon: 'none'
+    })
+  } finally {
+    pdfOpening.value = false
   }
+  return
+  // #endif
+
+  // #ifndef H5
+  const documentTitle = resource.value.fileName || title.value || 'PDF阅读'
+  uni.navigateTo({
+    url: `/pages/study/pdf-reader?fileUrl=${encodeURIComponent(resource.value.fileUrl)}&title=${encodeURIComponent(documentTitle)}`,
+    success: () => {
+      pdfOpening.value = false
+    },
+    fail: (error) => {
+      console.error('打开阅读器失败:', error)
+      pdfOpening.value = false
+      uni.showToast({
+        title: '阅读器打开失败',
+        icon: 'none'
+      })
+    }
+  })
+  // #endif
 }
 
 /** 开始学习 */
 const startStudy = async () => {
   try {
-    const res = await uni.request({
-      url: `/api/learning/start/${id.value}`,
-      method: 'POST'
-    })
-    recordId.value = res.data
+    recordId.value = await post(
+      `/api/learning/start/${id.value}`,
+      undefined,
+      { showLoading: false, showError: false }
+    )
     studyStarted.value = true
   } catch (error) {
     console.error('开始学习记录失败:', error)
@@ -419,14 +368,12 @@ const startStudyTimer = () => {
   timer = setInterval(() => {
     if (isStudying.value) {
       studySeconds.value++
-      
       // 更新进度（如果设置了资源时长）
       if (resource.value.duration) {
         progress.value = Math.min(
           100,
           (studySeconds.value / (resource.value.duration * 60)) * 100
         )
-        
         // 判断是否完成学习
         if (studySeconds.value >= resource.value.duration * 60) {
           completed.value = true
@@ -463,39 +410,10 @@ const resumeStudy = () => {
   }
 }
 
-/** 切换学习状态 */
-const toggleStudy = () => {
-  if (isStudying.value) {
-    pauseStudy()
-    uni.showToast({
-      title: '学习已暂停',
-      icon: 'none'
-    })
-  } else {
-    if (!studyStarted.value) {
-      startStudy()
-    }
-    resumeStudy()
-    uni.showToast({
-      title: '继续学习',
-      icon: 'success'
-    })
-  }
-}
-
-/** 切换视频播放状态 */
-const togglePlayback = () => {
-  const videoContext = uni.createVideoContext('video', this)
-  if (isPlaying.value) {
-    videoContext.pause()
-  } else {
-    videoContext.play()
-  }
-}
-
 /* 视频事件 */
 const onPlay = () => {
   isPlaying.value = true
+  videoError.value = false
   if (!studyStarted.value) {
     startStudy()
   }
@@ -509,8 +427,38 @@ const onPause = () => {
   pauseStudy()
 }
 
+const onVideoWaiting = () => {
+  videoLoading.value = true
+}
+
+const onVideoPlaying = () => {
+  videoLoading.value = false
+  videoError.value = false
+}
+
+const onVideoLoaded = () => {
+  videoLoading.value = false
+}
+
+const onVideoError = () => {
+  videoLoading.value = false
+  videoError.value = true
+  pauseStudy()
+  uni.showToast({
+    title: '视频加载失败',
+    icon: 'none'
+  })
+}
+
+const retryVideo = () => {
+  videoError.value = false
+  videoLoading.value = true
+  videoReloadKey.value++
+}
+
 const onEnded = () => {
   isPlaying.value = false
+  videoLoading.value = false
   completed.value = true
   pauseStudy()
 }
@@ -520,14 +468,10 @@ const reportProgress = async (seconds) => {
   if (!recordId.value || seconds <= 0) return
   
   try {
-    await uni.request({
-      url: '/api/learning/progress',
-      method: 'POST',
-      data: {
-        recordId: recordId.value,
-        incrementTime: seconds
-      }
-    })
+    await post('/api/learning/progress', {
+      recordId: recordId.value,
+      incrementTime: seconds
+    }, { showLoading: false, showError: false })
   } catch (error) {
     console.error('进度上报失败:', error)
   }
@@ -552,14 +496,10 @@ const endStudy = async () => {
   // 结束学习记录
   if (recordId.value) {
     try {
-      await uni.request({
-        url: `/api/learning/end/${recordId.value}`,
-        method: 'POST',
-        data: {
-          totalTime: studySeconds.value,
-          completed: completed.value
-        }
-      })
+      await post(`/api/learning/end/${recordId.value}`, {
+        totalTime: studySeconds.value,
+        completed: completed.value
+      }, { showLoading: false, showError: false })
     } catch (error) {
       console.error('结束学习记录失败:', error)
     }
@@ -702,35 +642,31 @@ const formatFileSize = (bytes) => {
       height: 420rpx;
       background: #000;
     }
-    
-    .video-controls {
+
+    .video-status {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 20rpx;
       padding: 20rpx 28rpx;
       border-top: 1rpx solid #f0f0f0;
-      
-      .control-btn {
-        width: 100%;
-        height: 80rpx;
-        line-height: 80rpx;
-        border-radius: 40rpx;
-        border: none;
-        font-size: 30rpx;
-        font-weight: 500;
-        
-        &.play-btn {
-          background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
-          color: white;
-        }
-        
-        &.pause-btn {
-          background: #f0f7ff;
-          color: #4facfe;
-          border: 2rpx solid #4facfe;
-        }
-        
-        .icon {
-          margin-right: 12rpx;
-          font-size: 32rpx;
-        }
+      background: #fafcff;
+
+      .video-loading-text,
+      .video-error-text {
+        font-size: 26rpx;
+        color: #909399;
+      }
+
+      .video-error-text {
+        color: #f56c6c;
+      }
+
+      .video-retry-btn {
+        margin: 0;
+        color: #409eff;
+        background: #ecf5ff;
+        border-color: #b3d8ff;
       }
     }
   }
@@ -806,20 +742,6 @@ const formatFileSize = (bytes) => {
       }
     }
     
-    .study-status {
-      background: #f0f9ff;
-      border-radius: 16rpx;
-      padding: 20rpx;
-      text-align: center;
-      margin-bottom: 24rpx;
-      
-      .studying-text {
-        font-size: 26rpx;
-        color: #4facfe;
-        font-weight: 500;
-      }
-    }
-    
     .pdf-controls {
       display: flex;
       gap: 20rpx;
@@ -836,12 +758,6 @@ const formatFileSize = (bytes) => {
         &.primary {
           background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
           color: white;
-        }
-        
-        &.secondary {
-          background: #f0f7ff;
-          color: #4facfe;
-          border: 2rpx solid #4facfe;
         }
         
         .btn-icon {
@@ -1086,12 +1002,6 @@ const formatFileSize = (bytes) => {
     border-color: #4b5563 !important;
   }
   
-  .study-status {
-    background: #374151 !important;
-  }
-  
-  .video-controls .pause-btn,
-  .pdf-btn.secondary,
   .action-btn.restart-btn {
     background: #374151 !important;
     border-color: #4facfe !important;

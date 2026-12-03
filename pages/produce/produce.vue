@@ -86,9 +86,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, nextTick } from 'vue'
+import { ref, reactive, onMounted, nextTick, watch } from 'vue'
 import { formatDate } from '@/utils/date'
-import { submitSingleBatch, getTobaccoAll } from '@/api/production'
+import { submitSingleBatch, getTobaccoOptions } from '@/api/production'
 
 import UploadImage from '@/components/UploadImage.vue'
 
@@ -177,23 +177,11 @@ const onUploadComplete = (index, event) => {
 // ================================
 // ✅ 从数据库获取烟品数据
 // ================================
-const loadTobaccoData = async () => {
+const loadTobaccoData = async lineCode => {
   try {
     uni.showLoading({ title: '加载烟品数据...' })
-    const response = await getTobaccoAll()
-    
-    // 检查响应格式，如果直接返回数组，则使用该数组
-    let tobaccoData = []
-    if (Array.isArray(response)) {
-      // 如果response直接是数组
-      tobaccoData = response
-    } else if (response && response.code === 200 && Array.isArray(response.data)) {
-      // 如果是Result格式
-      tobaccoData = response.data
-    } else if (response && Array.isArray(response.data)) {
-      // 其他可能的格式
-      tobaccoData = response.data
-    }
+    const response = await getTobaccoOptions(lineCode)
+    const tobaccoData = Array.isArray(response) ? response : []
     
     if (tobaccoData.length > 0) {
       // 构建牌号选项
@@ -202,6 +190,7 @@ const loadTobaccoData = async () => {
         name: item.gradeName
       }))
       brandOptions.value = options
+      tobaccoDataMap.value = {}
       
       // 构建烟品数据映射，用于快速查找
       tobaccoData.forEach(item => {
@@ -212,7 +201,9 @@ const loadTobaccoData = async () => {
         }
       })
     } else {
-      uni.$u.toast('获取烟品数据失败或数据为空')
+      brandOptions.value = []
+      tobaccoDataMap.value = {}
+      uni.$u.toast('当前产线未配置可用牌号')
     }
   } catch (error) {
     console.error('加载烟品数据失败:', error)
@@ -231,11 +222,30 @@ const form = reactive({
 
 // 选项数据
 const lineOptions = [
-  { id: '叶A', name: '叶A线' },
-  { id: '叶B', name: '叶B线' },
-  { id: '丝A', name: '丝A线' },
-  { id: '丝B/C', name: '丝B/C线' },
+  { id: '叶A', name: '叶A线', code: 'LEAF_A' },
+  { id: '叶B', name: '叶B线', code: 'LEAF_B' },
+  { id: '丝A', name: '丝A线', code: 'SILK_A' },
+  { id: '丝B/C', name: '丝B/C线', code: 'SILK_B_C' },
 ]
+
+watch(
+  () => form.line,
+  async line => {
+    brandOptions.value = []
+    tobaccoDataMap.value = {}
+    form.tasks.forEach(task => {
+      task.brand = ''
+      task.batchNo = ''
+      task.yield = 0
+      task.submitted = false
+    })
+    if (!line) return
+    const lineInfo = lineOptions.find(item => item.id === line)
+    if (lineInfo) {
+      await loadTobaccoData(lineInfo.code)
+    }
+  }
+)
 
 const orderOptions = [
   { id: '预混柜', name: '预混柜' },
@@ -275,26 +285,18 @@ const generateDefaultBatchNo = (brand) => {
   if (!tobaccoInfo || !tobaccoInfo.batchPrefix) return ''
   
   const prefix = tobaccoInfo.batchPrefix
-  // 如果批次号已经包含数字，我们只在末尾添加当前日期
   const now = new Date()
   const y = (now.getFullYear() % 100).toString().padStart(2, '0')
   const m = (now.getMonth() + 1).toString().padStart(2, '0')
-  const d = now.getDate().toString().padStart(2, '0')
-  
-  // 检查批次号是否已经包含日期信息
-  if (prefix.match(/\d{4,6}$/)) {
-    // 如果已有日期，直接返回批次号
-    return prefix
-  } else {
-    // 如果没有日期，添加日期信息
-    return `${prefix}${y}${m}${d}`
-  }
+  const yearMonthPrefix = prefix.match(/\d{4,6}$/) ? prefix : `${prefix}${y}${m}`
+  return `${yearMonthPrefix}000`
 }
 
 const onBrandChange = (task) => {
   const newBrand = task.brand
-  if (!task.batchNo?.trim()) {
+  if (task.brandKey !== newBrand) {
     task.batchNo = generateDefaultBatchNo(newBrand)
+    task.brandKey = newBrand
   }
   if (!task.yield || task.yield <= 0) {
       const tobaccoInfo = tobaccoDataMap.value[newBrand]
@@ -306,7 +308,6 @@ const onBrandChange = (task) => {
 
 // 初始化：默认添加一条批次
 onMounted(async() => {
-  await loadTobaccoData() // 先加载烟品数据
   addBatch()
 })
 
@@ -321,6 +322,7 @@ const addBatchFromLast = () => {
       batchNo: '',
       yield: 0,
       remark: '',
+      brandKey: '',
       submitted: false
     }
   } else {
@@ -411,12 +413,9 @@ const submitSingleTask = async (task, index) => {
 
     // 3. 构造提交数据 - 使用上传成功的图片URL
     const imageUrls = batchImageUrls.value[index] || []
-	console.log(imageUrls)
     
     const submitData = {
       line: form.line,              // 产线
-      classes: uni.getStorageSync('userInfo').position,            // 班组
-      userId: uni.getStorageSync('userId'),               // 用户ID
       number: task.order,            // 次序
       brand: task.brand,            // 牌号
       batchNo: task.batchNo.trim(), // 批次号
@@ -451,6 +450,7 @@ const addBatch = () => {
     batchNo: '',
     yield: 0,
     remark: '',
+      brandKey: '',
     submitted: false
   })
   

@@ -16,12 +16,14 @@
     <!-- 故障信息 -->
     <view class="detail-card">
       <u-cell-group>
+		<u-cell title="线别" :value="fault.line ? `${fault.line}线` : '线别未维护'" />
         <u-cell title="区域" :value="fault.section" />
         <u-cell title="上报时间" :value="formatTime(fault.reportTime)" />
 		 <u-cell title="开始时间" :value="formatTime(fault.arrivalTime)" />
 		 <u-cell title="完成时间" :value="formatTime(fault.repairTime)" />
 		  <u-cell title="持续时间(分钟)" :value="fault.durationMinutes" />
         <u-cell title="上报人" :value="fault.reporterName || '未知'" />
+			<u-cell title="处理人" :value="fault.repairmanName || '暂无'" />
         <u-cell title="故障描述" :value="fault.description" />
 		<u-cell title="维修说明" :value="fault.repairNotes " />
       </u-cell-group>
@@ -135,6 +137,12 @@ import { ref, computed, onMounted } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getFaultDetail, updateFaultStatusApi } from '@/api/fault.js'
 import UploadImage from '@/components/UploadImage.vue';
+import { refreshCurrentUserInfo } from '@/utils/auth'
+import {
+  isElectricianUser,
+  isFaultAdmin,
+  isMechanicUser
+} from '@/utils/faultPermission'
 
 // 页面参数
 const repairType = ref('')
@@ -158,7 +166,11 @@ const repairedImages = ref([])
 const arrivalImages = ref([])    // 到达现场照片
 const completeImages = ref([])   // 维修完成照片
 
-const role = uni.getStorageSync('userInfo').role
+const userInfo = ref(uni.getStorageSync('userInfo') || {})
+const isAdmin = computed(() => isFaultAdmin(userInfo.value))
+const isElectrician = computed(() => isElectricianUser(userInfo.value))
+const isMechanic = computed(() => isMechanicUser(userInfo.value))
+const currentUserId = computed(() => Number(userInfo.value.userId || userInfo.value.id || uni.getStorageSync('userId')))
 
 // 新增：维修说明
 const repairNotes = ref('')
@@ -184,22 +196,44 @@ const statusMap = {
 const imageList = ref([]) // 上传的图片列表
 
 
-// 到达现场上传：仅在 acknowledged 状态显示（准备开始维修时）
-const showArrivalUpload = computed(() => fault.value.status === 'acknowledged')
+const canHandleFault = computed(() => {
+  if (isAdmin.value) return true
+  const type = String(fault.value.type || '')
+  const matchesDiscipline = (isElectrician.value && type.includes('electrical'))
+    || (isMechanic.value && type.includes('mechanical'))
+  const isAssignee = !fault.value.repairmanId
+    || Number(fault.value.repairmanId) === currentUserId.value
+  return matchesDiscipline && isAssignee
+})
 
-// 维修完成上传：仅在 progress 状态显示
-const showCompleteUpload = computed(() => fault.value.status === 'progress')
+// 到达现场上传：仅在已接收且当前用户负责该工种时显示
+const showArrivalUpload = computed(() => canHandleFault.value && fault.value.status === 'acknowledged')
+
+// 维修完成上传：仅在维修中且当前用户负责该工种时显示
+const showCompleteUpload = computed(() => canHandleFault.value && fault.value.status === 'progress')
 
 
 // 操作状态
 const submitting = ref(false)
 
 // 页面加载
-onLoad((query) => {
+onLoad(async (query) => {
   repairType.value = query.repairType
   faultId.value = Number(query.id)
+  await refreshUserInfo()
   loadDetail()
 })
+
+async function refreshUserInfo() {
+  try {
+    const currentUser = await refreshCurrentUserInfo()
+    if (currentUser) {
+      userInfo.value = currentUser
+    }
+  } catch (err) {
+    console.error('刷新当前用户信息失败:', err)
+  }
+}
 
 // 加载故障详情
 async function loadDetail() {
@@ -233,14 +267,7 @@ const currentColor = computed(() => {
 
 // 是否显示操作按钮
 const showAction = computed(() => {
-	if (role === 'USER') {
-	 return ['acknowledged'].includes(fault.value.status)
-	}
-	if(role === 'electrical' || role === 'mechanical'){
-	return ['reported','progress'].includes(fault.value.status)
-	}
-	  // 维修工或管理员：只有在 'reported' 或 'progress' 状态时显示
-  return ['reported','acknowledged', 'progress'].includes(fault.value.status)
+  return canHandleFault.value && ['reported', 'acknowledged', 'progress'].includes(fault.value.status)
 })
 
 // 操作按钮配置

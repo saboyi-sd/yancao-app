@@ -3,39 +3,50 @@
     <!-- 标题 -->
     <view class="title">制丝车间膨化烟丝管理</view>
 
-    <!-- 昨日结余 -->
+    <!-- 当前总库存 -->
     <view class="yesterday-surplus">
       <view class="surplus-item">
-        <text>库存烟丝：</text>
+        <text>未加烟丝总库存：</text>
         <text class="surplus-value">
-          大箱 {{ yesterdayStock.large }} | 小箱 {{ yesterdayStock.small }}
+          大箱 {{ inventoryStock.large }} | 小箱 {{ inventoryStock.small }}
         </text>
       </view>
       <view class="surplus-item">
-        <text>结余箱皮：</text>
+        <text>箱皮总库存：</text>
         <text class="surplus-value">
-          大箱 {{ yesterdayShell.large }} | 小箱 {{ yesterdayShell.small }}
+          大箱 {{ inventoryShell.large }} | 小箱 {{ inventoryShell.small }}
         </text>
       </view>
     </view>
 
-    <!-- 日期 & 班组 - 同一行，有间距 -->
+    <!-- 日期、班别、班次 -->
     <view class="info-row">
+   
       <view class="info-item">
-        <text class="info-label">日期：</text>
-        <picker mode="date" :value="selectedDate" @change="onDateChange">
-          <text class="info-value">{{ selectedDate }}</text>
+        <text class="info-label">班别：</text>
+        <text class="info-value">{{ className || '未配置' }}</text>
+      </view>
+      <view class="info-item">
+        <text class="info-label">班次：</text>
+        <picker
+          mode="selector"
+          :range="shifts"
+          :value="selectedShiftIndex"
+          @change="onShiftChange"
+        >
+          <text class="info-value">{{ selectedShift }}</text>
         </picker>
       </view>
-      <view class="spacer"></view>
-      <view class="info-item">
-        <text class="info-label">班组：</text>
-        <!-- <text class="info-value">{{ classIndex }}</text> 
-		-->
-		<picker mode="selector" :range="classes"  :value="selectedShiftIndex" @change="onClassChange">
-		  <text class="info-value">{{ classIndex }}</text>
-		</picker>
-      </view>
+	  <view class="info-item">
+	    <text class="info-label">日期：</text>
+	    <picker mode="date" :value="selectedDate" @change="onDateChange">
+	      <text class="info-value">{{ selectedDate }}</text>
+	    </picker>
+	  </view>
+    </view>
+
+    <view v-if="hasCurrentRecord" class="submitted-tip">
+      本班次数据已提交
     </view>
 
     <!-- 西库来料 -->
@@ -43,11 +54,11 @@
       <text class="section-title">📦 西库来料</text>
       <view class="input-row">
         <text class="input-label">大箱：</text>
-        <input v-model.number="incoming.large" type="number" placeholder="大箱数量" class="number-input" />
+        <input v-model.number="incoming.large" type="number" placeholder="大箱数量" class="number-input" :disabled="hasCurrentRecord" />
       </view>
       <view class="input-row">
         <text class="input-label">小箱：</text>
-        <input v-model.number="incoming.small" type="number" placeholder="小箱数量" class="number-input" />
+        <input v-model.number="incoming.small" type="number" placeholder="小箱数量" class="number-input" :disabled="hasCurrentRecord" />
       </view>
     </view>
     
@@ -56,11 +67,11 @@
       <text class="section-title">⚡ 加料箱数</text>
       <view class="input-row">
         <text class="input-label">大箱：</text>
-        <input v-model.number="dosing.large" type="number" placeholder="大箱数量" class="number-input" />
+        <input v-model.number="dosing.large" type="number" placeholder="大箱数量" class="number-input" :disabled="hasCurrentRecord" />
       </view>
       <view class="input-row">
         <text class="input-label">小箱：</text>
-        <input v-model.number="dosing.small" type="number" placeholder="小箱数量" class="number-input" />
+        <input v-model.number="dosing.small" type="number" placeholder="小箱数量" class="number-input" :disabled="hasCurrentRecord" />
       </view>
     </view>
     
@@ -69,21 +80,21 @@
       <text class="section-title">📄 拉西库箱皮数</text>
       <view class="input-row">
         <text class="input-label">大箱：</text>
-        <input v-model.number="pullShell.large" type="number" placeholder="大箱数量" class="number-input" />
+        <input v-model.number="pullShell.large" type="number" placeholder="大箱数量" class="number-input" :disabled="hasCurrentRecord" />
       </view>
       <view class="input-row">
         <text class="input-label">小箱：</text>
-        <input v-model.number="pullShell.small" type="number" placeholder="小箱数量" class="number-input" />
+        <input v-model.number="pullShell.small" type="number" placeholder="小箱数量" class="number-input" :disabled="hasCurrentRecord" />
       </view>
     </view>
 
 
-    <!-- 结余结果 -->
+    <!-- 提交后总库存 -->
     <view class="surplus-result">
-      <text class="result-label">今日结余：</text>
+      <text class="result-label">提交后总库存：</text>
       <view class="result-items">
         <view class="result-item">
-          <text class="result-type">库存烟丝：</text>
+          <text class="result-type">未加烟丝：</text>
           <text class="result-value">
             大箱 {{ totalStock.large }} | 小箱 {{ totalStock.small }}
           </text>
@@ -99,125 +110,182 @@
 
     <!-- 提交按钮 -->
     <view class="action-buttons">
-      <button class="btn-submit" @click="submitData">提交数据</button>
+      <button class="btn-submit" :loading="submitting" :disabled="submitting || hasCurrentRecord" @click="submitData">
+        {{ hasCurrentRecord ? '本班次已提交' : submitting ? '提交中...' : '提交数据' }}
+      </button>
     </view>
   </view>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
-import{ selectByInventory, saveRecordInventory } from'@/api/from.js'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { selectInventoryContext, saveRecordInventory } from '@/api/from.js'
 
-// 昨日结余数据
-const yesterdayStock = reactive({
-  large: 0, // 库存烟丝大箱
-  small: 0     // 库存烟丝小箱
+const formatLocalDate = date => {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+const inventoryStock = reactive({
+  large: 0,
+  small: 0
 })
 
-const yesterdayShell = reactive({
-  large: 0,  // 结余箱皮大箱
-  small: 0    // 结余箱皮小箱
+const inventoryShell = reactive({
+  large: 0,
+  small: 0
 })
 
-const classes = ['白班', '中班', '晚班']
-// 当前日期和班组
-const today = new Date()
-const selectedDate = ref(today.toISOString().split('T')[0])
-const classIndex = ref('白班')
+const shifts = ['白班', '中班', '晚班']
+const selectedDate = ref(formatLocalDate(new Date()))
+const selectedShift = ref('白班')
+const className = ref('')
+const submitting = ref(false)
+const currentRecord = ref(null)
 
-// 输入数据
 const incoming = reactive({
-  large: 0,  // 西库来料大箱
-  small: 0   // 西库来料小箱
+  large: 0,
+  small: 0
 })
 
 const dosing = reactive({
-  large: 0,  // 加料箱数大箱
-  small: 0   // 加料箱数小箱
+  large: 0,
+  small: 0
 })
 
 const pullShell = reactive({
-  large: 0,  // 拉西库箱皮数大箱
-  small: 0   // 拉西库箱皮数小箱
+  large: 0,
+  small: 0
 })
 
-// 计算今日结余
+const hasCurrentRecord = computed(() => Boolean(currentRecord.value))
+
 const totalStock = computed(() => {
+  if (currentRecord.value) {
+    return {
+      large: currentRecord.value.leftoverLarge || 0,
+      small: currentRecord.value.leftoverSmall || 0
+    }
+  }
   return {
-    large: yesterdayStock.large + incoming.large - dosing.large,
-    small: yesterdayStock.small + incoming.small - dosing.small
+    large: inventoryStock.large + Number(incoming.large || 0) - Number(dosing.large || 0),
+    small: inventoryStock.small + Number(incoming.small || 0) - Number(dosing.small || 0)
   }
 })
 
 const totalShell = computed(() => {
-  return {
-    large: yesterdayShell.large + dosing.large - pullShell.large,
-    small: yesterdayShell.small + dosing.small - pullShell.small
-  }
-})
-
-// 事件处理
-const onDateChange = (e) => {
-  selectedDate.value = e.detail.value
-}
-
-// 事件处理
-const onClassChange = (e) => {
-  classIndex.value = classes[parseInt(e.detail.value)]
-  
-}
-const selectedShiftIndex = computed(() => {
-  return classes.indexOf(classIndex.value)
-})
-
-
-// 提交数据
-const submitData = async () => {
-  const data = {
-	createdBy: uni.getStorageSync('userInfo').name,
-    date: selectedDate.value,
-    shift: classIndex.value,
-    incomingLarge: incoming.large,
-	incomingSmall: incoming.small,
-    dosingLarge: dosing.large,
-	dosingSmall: dosing.small,
-    shellLargePulled: pullShell.large,
-	shellSmallPulled: pullShell.small,
-	leftoverLarge: totalStock.value.large,
-	leftoverSmall: totalStock.value.small,
-	shellBalanceLarge: totalShell.value.large,
-	shellBalanceSmall: totalShell.value.small
-  }
-
-  console.log('提交数据:', data)
-  console.log(totalStock.value.large)
-  // 这里调用API保存数据
-   //await saveRecordInventory(data)
-  
-  uni.showToast({
-    title: '数据提交成功',
-    icon: 'success'
-  })
-}
-
-// 初始化
-onMounted(async () => {
-  // 这里可以添加获取昨日结余数据的API调用
-  // fetchYesterdayData()
-  const res = await selectByInventory()
-  console.log(res)
-  yesterdayStock.large = res.leftoverLarge
-  yesterdayStock.small = res.leftoverSmall
-  yesterdayShell.large = res.shellBalanceLarge
-  yesterdayShell.small = res.shellBalanceSmall
-  try {
-    const userInfo = uni.getStorageSync('userInfo')
-    if (userInfo && userInfo.class) {
-      classIndex.value = userInfo.class
+  if (currentRecord.value) {
+    return {
+      large: currentRecord.value.shellBalanceLarge || 0,
+      small: currentRecord.value.shellBalanceSmall || 0
     }
-  } catch (e) {
-    console.log('获取用户信息失败')
   }
+  return {
+    large: inventoryShell.large + Number(dosing.large || 0) - Number(pullShell.large || 0),
+    small: inventoryShell.small + Number(dosing.small || 0) - Number(pullShell.small || 0)
+  }
+})
+
+const selectedShiftIndex = computed(() => shifts.indexOf(selectedShift.value))
+
+const onDateChange = event => {
+  selectedDate.value = event.detail.value
+}
+
+const onShiftChange = event => {
+  selectedShift.value = shifts[Number(event.detail.value)] || '白班'
+}
+
+const loadInventoryContext = async () => {
+  try {
+    const context = await selectInventoryContext(selectedDate.value, selectedShift.value)
+    const inventory = context?.inventory
+    const current = context?.current
+    inventoryStock.large = inventory?.leftoverLarge || 0
+    inventoryStock.small = inventory?.leftoverSmall || 0
+    inventoryShell.large = inventory?.shellBalanceLarge || 0
+    inventoryShell.small = inventory?.shellBalanceSmall || 0
+    currentRecord.value = current || null
+
+    if (current) {
+      className.value = current.className || className.value
+      incoming.large = current.incomingLarge || 0
+      incoming.small = current.incomingSmall || 0
+      dosing.large = current.dosingLarge || 0
+      dosing.small = current.dosingSmall || 0
+      pullShell.large = current.shellLargePulled || 0
+      pullShell.small = current.shellSmallPulled || 0
+    } else {
+      incoming.large = 0
+      incoming.small = 0
+      dosing.large = 0
+      dosing.small = 0
+      pullShell.large = 0
+      pullShell.small = 0
+    }
+  } catch (error) {
+    currentRecord.value = null
+    inventoryStock.large = 0
+    inventoryStock.small = 0
+    inventoryShell.large = 0
+    inventoryShell.small = 0
+  }
+}
+
+const submitData = async () => {
+  if (hasCurrentRecord.value) {
+    uni.showToast({ title: '本班次数据已提交', icon: 'none' })
+    return
+  }
+  if (!className.value) {
+    uni.showToast({ title: '当前账号未配置班别', icon: 'none' })
+    return
+  }
+
+  const values = [
+    incoming.large,
+    incoming.small,
+    dosing.large,
+    dosing.small,
+    pullShell.large,
+    pullShell.small
+  ]
+  if (values.some(value => Number(value || 0) < 0)) {
+    uni.showToast({ title: '数量不能为负数', icon: 'none' })
+    return
+  }
+
+  submitting.value = true
+  try {
+    await saveRecordInventory({
+      date: selectedDate.value,
+      shift: selectedShift.value,
+      incomingLarge: Number(incoming.large || 0),
+      incomingSmall: Number(incoming.small || 0),
+      dosingLarge: Number(dosing.large || 0),
+      dosingSmall: Number(dosing.small || 0),
+      shellLargePulled: Number(pullShell.large || 0),
+      shellSmallPulled: Number(pullShell.small || 0)
+    })
+    uni.showToast({ title: '数据提交成功', icon: 'success' })
+    await loadInventoryContext()
+  } catch (error) {
+    // 统一请求层已显示失败原因。
+  } finally {
+    submitting.value = false
+  }
+}
+
+onMounted(async () => {
+  const userInfo = uni.getStorageSync('userInfo') || {}
+  className.value = userInfo.className || userInfo.class || ''
+  await loadInventoryContext()
+})
+
+watch([selectedDate, selectedShift], () => {
+  loadInventoryContext()
 })
 </script>
 
@@ -265,8 +333,10 @@ onMounted(async () => {
 /* 日期和班组 - 同一行，有间距 */
 .info-row {
   display: flex;
-  justify-content: space-between;
+  justify-content: center;   /* 三项整体居中 */
   align-items: center;
+  flex-wrap: wrap;
+  gap: 40rpx;                /* 三项之间的间距，可自行调整 */
   background: white;
   padding: 24rpx 30rpx;
   border-radius: 16rpx;
@@ -277,7 +347,9 @@ onMounted(async () => {
 .info-item {
   display: flex;
   align-items: center;
-  flex-shrink: 0;
+  justify-content: center;   /* 标签和值在项内居中 */
+  flex: 0 0 auto;            /* 不拉伸，按内容宽度 */
+  min-width: auto;           /* 去掉 200rpx 的强制宽度 */
 }
 
 .spacer {
@@ -293,6 +365,18 @@ onMounted(async () => {
 .info-value {
   font-size: 28rpx;
   color: #333;
+  font-weight: 500;
+}
+
+.submitted-tip {
+  margin-bottom: 24rpx;
+  padding: 18rpx 24rpx;
+  border: 1rpx solid #b7eb8f;
+  border-radius: 12rpx;
+  background: #f6ffed;
+  color: #389e0d;
+  text-align: center;
+  font-size: 28rpx;
   font-weight: 500;
 }
 
@@ -353,6 +437,11 @@ onMounted(async () => {
   font-size: 28rpx;
   text-align: center;
   background: white;
+}
+
+.number-input[disabled] {
+  background: #f5f5f5;
+  color: #666;
 }
 
 /* 结余结果 */

@@ -20,7 +20,7 @@ import { ref, computed, onMounted } from 'vue'
 
 // 用户信息
 const userInfo = ref({})
-const isAdmin = computed(() => userInfo.value.role === 'ADMIN')
+const isAdmin = computed(() => userInfo.value.mangerName != '成员')
 
 // 动态工具列表pages/admin/group
 const toolList = computed(() => {
@@ -33,11 +33,22 @@ const toolList = computed(() => {
     { name: 'level', title: '膨化烟丝管理', emoji: '🌾' },
     { name: 'level', title: '残烟丝管理', emoji: '🧹' },
     { name: 'bookmark', title: '我的学习', emoji: '📚' },
-	{ name: '6s', title: '每日6s', emoji: '6⃣' }
+	{ name: '6s', title: '6s抽检', emoji: '6⃣' },
+	{ name: 'leave-apply', title: '请假申请', emoji: '📝' }
   ]
 
+  // 添加班长权限的工具
+  if (userInfo.value.mangerName === '班长') {
+    list.push({ name: 'leave-team', title: '班组请假审批', emoji: '👥' })
+  }
+
+  // 添加管理员/主任权限的工具
+  if (userInfo.value.mangerName === '主任') {
+    list.push({ name: 'leave-department', title: '车间请假审批', emoji: '🏭' })
+  }
+
   if (isAdmin.value) {
-    list.unshift({ name: 'volume', title: '发布公告', emoji: '📢' })
+    list.unshift({ name: 'volume', title: '发布信息', emoji: '📢' })
     list.unshift({ name: 'coupon', title: '发布工单', emoji: '🛠️' })
   }
 
@@ -59,7 +70,7 @@ const handleGridClick = (index) => {
 
   let url = ''
   switch (item.title) {
-    case '发布公告':
+    case '发布信息':
       url = '/pages/admin/publish'
       break
     case '异常上报':
@@ -89,8 +100,17 @@ const handleGridClick = (index) => {
 	case '我的学习':
 	  url = '/pages/study/learn'
 	  break
-	case '每日6s':
+	case '6s抽检':
 	  url = '/pages/sixs/sixs-check'
+	  break
+	case '请假申请':
+	  url = '/pages/leave/leave-apply'
+	  break
+	case '班组请假审批':
+	  url = '/pages/leave/leave-approve-team'
+	  break
+	case '车间请假审批':
+	  url = '/pages/leave/leave-approve-department'
 	  break
     default:
       toastRef.value?.show({

@@ -90,8 +90,10 @@
           <text class="form-value">{{ generateBatchId() }}</text>
         </view>
         <view class="form-group">
-          <text class="form-label">接收日期：</text>
-          <text class="form-value">{{ getCurrentDate() }}</text>
+          <text class="form-label">剥制日期：</text>
+          <view class="picker date-picker-trigger" @click="openReceiveDatePicker">
+            {{ formatDateDisplay(receiveForm.receiveDate) }}
+          </view>
         </view>
         <view class="form-group">
           <text class="form-label">过期日期：</text>
@@ -129,6 +131,17 @@
         </view>
       </view>
     </view>
+
+    <u-datetime-picker
+      :show="showReceiveDatePicker"
+      v-model="receiveDatePickerValue"
+      mode="date"
+      title="选择剥制日期"
+      :close-on-click-overlay="true"
+      @cancel="showReceiveDatePicker = false"
+      @close="showReceiveDatePicker = false"
+      @confirm="handleReceiveDateConfirm"
+    />
 
     <!-- 牌号选择器 -->
     <view v-if="showBrandPicker" class="modal-overlay">
@@ -314,11 +327,14 @@ const showReceiveForm = ref(false)
 const showBlendForm = ref(false)
 const showReturnForm = ref(false)
 const showBrandPicker = ref(false)
+const showReceiveDatePicker = ref(false)
+const receiveDatePickerValue = ref(Date.now())
 
 // 接收表单数据
 const receiveForm = reactive({
   brandId: null,
   brandName: '',
+  receiveDate: '',
   bags: '',
   weight: '',
   shift: '白班'
@@ -338,6 +354,7 @@ const openReceiveForm = () => {
   // 重置表单
   receiveForm.brandId = null
   receiveForm.brandName = ''
+  receiveForm.receiveDate = getTodayDate()
   receiveForm.bags = ''
   receiveForm.weight = ''
   receiveForm.shift = '白班'
@@ -392,28 +409,55 @@ const getBrandName = (brandId) => {
 // 生成批次ID
 const generateBatchId = () => {
   const brandId = receiveForm.brandId || ''
+  return `${brandId}${getTodayDate().replace(/-/g, '')}`
+}
+
+// 获取当前本地日期
+const getTodayDate = () => {
   const now = new Date()
   const year = now.getFullYear()
   const month = String(now.getMonth() + 1).padStart(2, '0')
   const day = String(now.getDate()).padStart(2, '0')
-  return `${brandId}${year}${month}${day}`
+  return `${year}-${month}-${day}`
 }
 
-// 获取当前日期
-const getCurrentDate = () => {
-  const now = new Date()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  return `${month}-${day}`
+const formatDateDisplay = (value) => {
+  return value || '-'
+}
+
+const parseLocalDate = (value) => {
+  if (!value) return Date.now()
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(year, month - 1, day).getTime()
+}
+
+const formatDateFromTimestamp = (timestamp) => {
+  const date = new Date(timestamp)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+const openReceiveDatePicker = () => {
+  receiveDatePickerValue.value = parseLocalDate(receiveForm.receiveDate)
+  showReceiveDatePicker.value = true
+}
+
+const handleReceiveDateConfirm = (event) => {
+  receiveForm.receiveDate = formatDateFromTimestamp(event.value)
+  showReceiveDatePicker.value = false
 }
 
 // 获取过期日期（30天后）
 const getExpireDate = () => {
-  const now = new Date()
-  now.setDate(now.getDate() + 30)
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  return `${month}-${day}`
+  if (!receiveForm.receiveDate) return '-'
+  const receiveDate = new Date(`${receiveForm.receiveDate}T00:00:00`)
+  receiveDate.setDate(receiveDate.getDate() + 30)
+  const year = receiveDate.getFullYear()
+  const month = String(receiveDate.getMonth() + 1).padStart(2, '0')
+  const day = String(receiveDate.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
 // 根据状态获取CSS类名
@@ -445,6 +489,14 @@ const saveReceiveForm = async () => {
     })
     return
   }
+
+  if (!receiveForm.receiveDate) {
+    uni.showToast({
+      title: '请选择剥制日期',
+      icon: 'none'
+    })
+    return
+  }
   
   if (!receiveForm.bags || !receiveForm.weight) {
     uni.showToast({
@@ -458,6 +510,7 @@ const saveReceiveForm = async () => {
   const newBatch = {
     batchId: generateBatchId(),
     brandId: receiveForm.brandId,
+    receiveDate: receiveForm.receiveDate,
     totalBags: parseInt(receiveForm.bags) || 0,
     totalWeight: parseFloat(receiveForm.weight) || 0,
     status: 'normal',

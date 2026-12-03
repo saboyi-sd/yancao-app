@@ -30,7 +30,9 @@
               <u-icon name="map" size="16" color="#909399"></u-icon>
               <text>异常位置</text>
             </view>
-            <text class="info-value">{{ exception.section }}</text>
+            <text class="info-value">
+              {{ exception.line ? `${exception.line}线 · ` : '' }}{{ exception.section || '岗位未维护' }}
+            </text>
           </view>
           <view class="info-item">
             <view class="info-label">
@@ -175,7 +177,7 @@
     <view v-if="exception.status === 'repaired'" class="result-card">
       <view class="card-title">处理结果</view>
       <u-cell-group>
-        <u-cell title="处理人" :value="exception.supervisorName || '未知'" />
+        <u-cell title="处理人" :value="exception.repairmanName || '未知'" />
         <u-cell title="处理意见" :value="exception.repairNotes" />
         <u-cell title="处理耗时" :value="`${exception.durationMinutes}分钟`" />
       </u-cell-group>
@@ -200,6 +202,8 @@ import { ref, computed, onMounted } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getFaultDetail, updateAdminStatusApi } from '@/api/fault.js'
 import UploadImage from '@/components/UploadImage.vue';
+import { refreshCurrentUserInfo } from '@/utils/auth'
+import { isFaultAdmin, isFaultTeamLeader } from '@/utils/faultPermission'
 
 // 页面参数
 const exceptionType = ref('') // 'production' 或 'quality'
@@ -222,6 +226,10 @@ const handleOpinion = ref('')
 const handleDuration = ref('')
 
 const submitting = ref(false)
+const userInfo = ref(uni.getStorageSync('userInfo') || {})
+const isAdmin = computed(() => isFaultAdmin(userInfo.value))
+const isTeamLeader = computed(() => isFaultTeamLeader(userInfo.value))
+const currentClassId = computed(() => Number(userInfo.value.classId))
 
 // 步骤条配置 - 优化版
 const steps = [
@@ -236,11 +244,23 @@ const statusMap = {
   repaired: 2
 }
 
-onLoad((query) => {
+onLoad(async (query) => {
   exceptionType.value = query.type // 'production' 或 'quality'
   exceptionId.value = Number(query.id)
+  await refreshUserInfo()
   loadDetail()
 })
+
+async function refreshUserInfo() {
+  try {
+    const currentUser = await refreshCurrentUserInfo()
+    if (currentUser) {
+      userInfo.value = currentUser
+    }
+  } catch (err) {
+    console.error('刷新当前用户信息失败:', err)
+  }
+}
 
 // 加载异常详情
 async function loadDetail() {
@@ -255,8 +275,8 @@ async function loadDetail() {
     
     // 如果是已处理状态，填充表单数据
     if (res.status === 'repaired') {
-      handleOpinion.value = res.supervisorOpinion || ''
-      handleDuration.value = res.resolveDuration || ''
+      handleOpinion.value = res.repairNotes || ''
+      handleDuration.value = res.durationMinutes || ''
     }
     
   } catch (err) {
@@ -293,21 +313,26 @@ const exceptionTypeText = computed(() => {
   return types[exceptionType.value] || '异常'
 })
 
+const canHandleQuality = computed(() => {
+  if (isAdmin.value) return true
+  return isTeamLeader.value
+    && currentClassId.value > 0
+    && Number(exception.value.reporterClassId) === currentClassId.value
+})
+
 // 显示接收按钮的条件
 const showReceiveButton = computed(() => {
-  const userInfo = uni.getStorageSync('userInfo')
-  return userInfo.role === 'ADMIN' && exception.value.status === 'reported'
+  return canHandleQuality.value && exception.value.status === 'reported'
 })
 
 // 显示处理表单的条件
 const showHandleForm = computed(() => {
-  return exception.value.status === 'progress'
+  return canHandleQuality.value && exception.value.status === 'progress'
 })
 
 // 显示提交按钮的条件
 const showSubmitButton = computed(() => {
-  const userInfo = uni.getStorageSync('userInfo')
-  return userInfo.role === 'ADMIN' && exception.value.status === 'progress'
+  return canHandleQuality.value && exception.value.status === 'progress'
 })
 
 // 计算当前步骤
@@ -571,7 +596,7 @@ function formatTime(isoString) {
     color: #e6a23c;
   }
   
-  &.status-resolved {
+  &.status-repaired {
     background: #f0f9ff;
     color: #409eff;
   }

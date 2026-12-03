@@ -287,7 +287,7 @@
 			"path" : "pages/produce/tobaccoInventory",
 			"style" : 
 			{
-				"navigationBarTitleText" : "箱皮管理"
+				"navigationBarTitleText" : "膨化烟丝管理"
 			}
 		},
 		{
@@ -351,6 +351,41 @@
 			"style" : 
 			{
 				"navigationBarTitleText" : ""
+			}
+		},
+		{
+			"path" : "pages/study/pdf-reader",
+			"style" : 
+			{
+				"navigationBarTitleText" : "PDF阅读"
+			}
+		},
+		{
+			"path" : "pages/leave/leave-apply",
+			"style" : 
+			{
+				"navigationBarTitleText" : "请假申请"
+			}
+		},
+		{
+			"path" : "pages/leave/leave-approve-team",
+			"style" : 
+			{
+				"navigationBarTitleText" : "班组请假审批"
+			}
+		},
+		{
+			"path" : "pages/leave/leave-approve-department",
+			"style" : 
+			{
+				"navigationBarTitleText" : "车间请假审批"
+			}
+		},
+		{
+			"path" : "pages/leave/leave-detail",
+			"style" : 
+			{
+				"navigationBarTitleText" : "请假详情"
 			}
 		}
   ],

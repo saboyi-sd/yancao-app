@@ -24,6 +24,7 @@
             :max-count="1"
             title="选择封面"
             :upload-url="uploadUrl"
+            :allow-external-remove="true"
           />
           <text class="cover-tip">建议尺寸 750x400 像素</text>
         </view>
@@ -98,7 +99,9 @@
 
     <!-- 底部操作栏 -->
     <view class="bottom-actions">
-      <button class="btn-save" @click="saveContent" :disabled="!articleTitle.trim()">保存内容</button>
+      <button class="btn-save" @click="saveContent" :disabled="!articleTitle.trim()">
+        {{ promotionId ? '更新内容' : '保存内容' }}
+      </button>
       <button class="btn-preview" @click="previewContent" :disabled="!articleTitle.trim()">预览</button>
     </view>
   </view>
@@ -108,7 +111,12 @@
 import { ref, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import UploadImage from '@/components/UploadImage.vue'
-import { saveArticled } from '@/api/notice.js'
+import {
+  createPromotion,
+  getPromotionDetail,
+  updatePromotion
+} from '@/api/notice.js'
+import { getUploadUrl } from '@/utils/serverConfig.js'
 
 // 响应式数据
 const articleTitle = ref('')
@@ -118,10 +126,13 @@ const editorCtx = ref(null)
 const formats = ref({})
 const content = ref('')
 const showImageUploader = ref(false)
-const uploadUrl = ref('http://192.168.179.185:8081/api/upload')
+const uploadUrl = ref(getUploadUrl())
 const undoStack = ref([])
 const redoStack = ref([])
 const maxStackSize = ref(50)
+const promotionId = ref(null)
+const promotionBanner = ref(false)
+let pendingContent = null
 
 // 组件引用
 const coverUploadRef = ref(null)
@@ -134,6 +145,10 @@ const onEditorReady = () => {
     .context((res) => {
       editorCtx.value = res.context
       console.log('编辑器初始化完成')
+      if (pendingContent !== null) {
+        setContent(pendingContent)
+        pendingContent = null
+      }
     })
     .exec()
 }
@@ -337,19 +352,17 @@ const saveContent = async () => {
 
   try {
     uni.showLoading({ title: '保存中...' })
-	
-	await coverUploadRef.value.triggerUpload()
-    const imageUrls = coverUploadRef.value.getUploadedUrls()
-	console.log(imageUrls)
+
+    if (coverUploadRef.value?.getFiles().length) {
+      await coverUploadRef.value.triggerUpload()
+    }
+    const imageUrls = coverUploadRef.value?.getAllImageUrls() || []
     const contentData = await getContent()
     
     // 获取内容图片URL
     const contentImageUrls = contentImageRef.value?.getAllImageUrls() || []
     
-    // 获取封面图片URL
-    console.log(coverImageUrl.value)
-    
-    await saveArticled({
+    const payload = {
       title: articleTitle.value,
       content: contentData.html,
       text: contentData.text,
@@ -357,11 +370,17 @@ const saveContent = async () => {
       type: 'rich_text',
       images: contentImageUrls,
       imageCount: contentImageUrls.length,
-      createdBy: uni.getStorageSync('userId')
-    })
+      isBanner: promotionBanner.value
+    }
+
+    if (promotionId.value) {
+      await updatePromotion(promotionId.value, payload)
+    } else {
+      promotionId.value = await createPromotion(payload)
+    }
 
     uni.hideLoading()
-    uni.showToast({ title: '保存成功' })
+    uni.showToast({ title: '保存成功', icon: 'success' })
     
     // 清空历史记录
     undoStack.value = []
@@ -373,6 +392,47 @@ const saveContent = async () => {
     console.error('保存失败:', error)
   }
 }
+
+const loadPromotion = async (id) => {
+  uni.showLoading({ title: '加载中...' })
+  try {
+    const detail = await getPromotionDetail(id)
+    articleTitle.value = detail.title || ''
+    promotionBanner.value = detail.isBanner === 1
+    pendingContent = detail.content || ''
+    await nextTick()
+    if (detail.coverImage) {
+      coverUploadRef.value?.setPreviewImages([detail.coverImage])
+    }
+    if (editorCtx.value) {
+      setContent(pendingContent)
+      pendingContent = null
+    }
+  } catch (error) {
+    console.error('加载宣传信息失败:', error)
+    uni.showToast({ title: '加载失败', icon: 'none' })
+  } finally {
+    uni.hideLoading()
+  }
+}
+
+onLoad((options) => {
+  if (options?.id) {
+    promotionId.value = options.id
+    uni.setNavigationBarTitle({ title: '编辑宣传' })
+    loadPromotion(options.id)
+  } else {
+    uni.setNavigationBarTitle({ title: '新增宣传' })
+    const draft = uni.getStorageSync('rich_text_draft')
+    const savedTitle = uni.getStorageSync('article_title')
+    if (savedTitle) {
+      articleTitle.value = savedTitle
+    }
+    if (draft) {
+      pendingContent = draft
+    }
+  }
+})
 
 // 预览内容
 const previewContent = async () => {
@@ -427,24 +487,6 @@ const onInput = (e) => {
 const onStatusChange = (e) => {
   formats.value = e.detail
 }
-
-// 页面加载
-onLoad(() => {
-  // 页面加载时恢复草稿
-  const draft = uni.getStorageSync('rich_text_draft')
-  const savedTitle = uni.getStorageSync('article_title')
-  const savedCover = uni.getStorageSync('article_cover')
-  
-  if (savedTitle) {
-    articleTitle.value = savedTitle
-  }
-  
-  if (draft) {
-    setTimeout(() => {
-      setContent(draft)
-    }, 500)
-  }
-})
 
 // 页面卸载
 onUnmounted(() => {

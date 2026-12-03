@@ -104,10 +104,10 @@
 import { ref, onMounted } from 'vue';
 import { onLoad } from '@dcloudio/uni-app'
 import { get, post } from '@/utils/request'; // 引入封装的请求方法
+import { canManageContent } from '@/utils/auth';
 
 const noticeDetail = ref(null);
 const noticeId = ref(null);
-const currentUserId = ref(null)
 const isAdmin = ref(false);
 
 // 未读用户相关
@@ -121,14 +121,11 @@ const currentPlayingVideo = ref(null);
 onLoad((options) => {
   // options 对象包含了所有通过 url 传递的查询参数
   
-  if (options && options.id && options.userId) {
+  if (options && options.id) {
     noticeId.value = options.id;
-    currentUserId.value = options.userId; // 获取 userId
-
-    const userRole = uni.getStorageSync('userInfo').role || '';
-    isAdmin.value = userRole === 'ADMIN';
+    isAdmin.value = canManageContent();
   } else {
-    console.warn('缺少必要的参数 id 或 userId');
+    console.warn('缺少必要的参数 id');
     uni.showToast({
       title: '参数不完整',
       icon: 'none'
@@ -259,10 +256,7 @@ const getVideoPoster = (url) => {
 const markAsRead = async () => {
   if (!noticeId.value || hasRead.value) return;
   try {
-    // 调用后端 API 标记为已读
-    // 假设后端需要 userId，这里从 storage 获取
-    // const userId = uni.getStorageSync('userId') || 1;
-    await post(`/api/notice/markAsRead`, { noticeId: noticeId.value, userId: currentUserId.value });
+    await post('/api/notice/markAsRead', { noticeId: noticeId.value });
     console.log('公告已标记为已读');
 	
 	hasRead.value = true; // 标记为已读状态

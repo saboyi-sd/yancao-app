@@ -35,8 +35,8 @@
 
 <script setup>
 import { ref } from 'vue';
-
-const UPLOAD_URL = 'http://192.168.179.185:8081/api/upload';
+import { getUploadUrl } from '@/utils/serverConfig.js';
+import { getAuthHeader } from '@/utils/auth.js';
 
 const props = defineProps({
   formData: { type: Object, default: () => ({}) },
@@ -87,9 +87,10 @@ const uploadSingle = (item) => {
     item.error = '';
 
     const task = uni.uploadFile({
-      url: UPLOAD_URL,
+      url: getUploadUrl(),
       filePath: item.tempPath,
       name: 'file',
+      header: getAuthHeader(),
       formData: props.formData,
       success: (res) => {
         let data;

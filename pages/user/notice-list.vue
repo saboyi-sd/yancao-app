@@ -14,7 +14,7 @@
     </view>
 
     <!-- 区域每日任务（普通用户固定显示） -->
-    <view v-if="!isAdmin()" class="daily-task-section">
+    <view v-if="!canManageContent()" class="daily-task-section">
       <view class="daily-task-header">
         <text class="daily-task-title">区域每日任务</text>
         <text class="daily-task-sub">今日待完成（固定任务）</text>
@@ -31,7 +31,7 @@
     <!-- 公告列表 -->
     <view class="notice-list">
       <view v-for="item in notices" :key="item.noticeId || item.id" class="notice-item" @click="viewDetail(item)">
-        <h3>{{ item.title }}</h3>
+        <text class="notice-title">{{ item.title }}</text>
         <text class="time">{{ formatDate(item.createdAt) }}</text>
         <text class="status" :class="{ read: isRead(item) }">
           {{ isRead(item) ? '已读' : '未读' }}
@@ -45,13 +45,13 @@
     <!-- 右上角弹出菜单 -->
     <view v-if="showActionMenu" class="action-menu-overlay" @click="showActionMenu = false">
       <view class="action-menu" @click.stop>
-        <view class="action-menu-item" @click="handleAddInfo">
+        <view v-if="canManageContent()" class="action-menu-item" @click="handleAddInfo">
           <text class="action-menu-icon">📝</text>
           <text class="action-menu-text">添加信息</text>
         </view>
         
         <!-- 如果是管理员，显示管理宣传信息选项 -->
-        <view v-if="isAdmin()" class="action-menu-item" @click="handleManagePromotion">
+        <view v-if="canManageContent()" class="action-menu-item" @click="handleManagePromotion">
           <text class="action-menu-icon">📊</text>
           <text class="action-menu-text">管理宣传信息</text>
         </view>
@@ -84,25 +84,13 @@ export default {
 <script setup>
 import { ref, onMounted, onUnmounted  } from 'vue';
 import { listNotices, getArticleBanner } from '@/api/notice';
+import { canManageContent } from '@/utils/auth';
 import { onShow, onPullDownRefresh } from '@dcloudio/uni-app';
 
 const notices = ref([]);
 const banners = ref([]); // 轮播图数据
 const loading = ref(false);
-const userId = uni.getStorageSync('userId') || 'default_user'; // 防止 undefined
 const showActionMenu = ref(false);
-
-// 获取用户角色（用于权限判断）
-const getUserRole = () => {
-  const userInfo = uni.getStorageSync('userInfo');
-  return userInfo?.role || 'user';
-};
-
-
-// 检查是否为管理员
-const isAdmin = () => {
-  return getUserRole() === 'ADMIN';
-};
 
 // 区域每日任务（固定项，针对普通 user）
 const dailyTasks = [
@@ -129,7 +117,9 @@ const handleDailyTaskClick = (task) => {
 
 // 格式化时间（用于列表显示）
 const formatDate = (timestamp) => {
-  return new Date(timestamp).toLocaleString('zh-CN');
+  if (!timestamp) return '';
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN');
 };
 
 // 判断是否已读
@@ -141,7 +131,7 @@ const isRead = (notice) => {
 const viewDetail = (notice) => {
   const id = notice.noticeId || notice.id;
   uni.navigateTo({
-    url: `/pages/user/detail?id=${id}&userId=${userId}`
+    url: `/pages/user/detail?id=${id}`
   });
 };
 
@@ -149,14 +139,14 @@ const viewDetail = (notice) => {
 const handleAddInfo = () => {
   showActionMenu.value = false;
   uni.navigateTo({
-    url: '/pages/user/publish-notice'
+    url: '/pages/admin/publish'
   });
 };
 
 // 处理管理宣传信息
 const handleManagePromotion = () => {
   showActionMenu.value = false;
-  if (isAdmin()) {
+  if (canManageContent()) {
     uni.navigateTo({
       url: '/pages/admin/manage-promotion'
     });
@@ -189,8 +179,8 @@ const loadBanners = async () => {
 // 处理个人资料
 const handleProfile = () => {
   showActionMenu.value = false;
-  uni.navigateTo({
-    url: '/pages/user/profile'
+  uni.switchTab({
+    url: '/pages/user/my'
   });
 };
 
@@ -204,7 +194,7 @@ const handleLogout = () => {
       if (res.confirm) {
         uni.clearStorageSync();
         uni.reLaunch({
-          url: '/pages/index'
+          url: '/pages/user/login'
         });
       }
     }
@@ -225,8 +215,7 @@ const handleBannerClick = (index) => {
 const loadNotices = async () => {
   loading.value = true;
   try {
-    const params = { userId };
-    const response = await listNotices(params);
+    const response = await listNotices();
     const data = response.data || response || [];
     notices.value = data;
    
@@ -349,11 +338,14 @@ const showActionMenuFunc = () => {
   box-shadow: 0 2rpx 10rpx rgba(0, 0, 0, 0.05);
 }
 
-.notice-item h3 {
+.notice-title {
+  display: block;
   margin-top: 0;
   margin-bottom: 15rpx;
   font-size: 32rpx;
   color: #333;
+  padding-right: 90rpx;
+  word-break: break-all;
 }
 
 .time {

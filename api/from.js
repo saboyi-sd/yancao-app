@@ -5,14 +5,30 @@ export const selectByBoxDate = () => {
     return get('/api/recordBox/get')
 }
 
+export const selectBoxContext = date => {
+    return get('/api/recordBox/context', { date })
+}
+
+export const getBoxRecordDetail = id => {
+    return get(`/api/recordBox/settlement/${id}`)
+}
+
 
 export const saveRecordBox = (data) => {
-    return post('/api/recordBox/getRecent', data)
+    return post('/api/recordBox/save', data)
 }
 
 // 膨化烟丝管理
 export const selectByInventory = () => {
     return get('/api/tobacco-inventory/getRecent')
+}
+
+export const selectPreviousInventory = (date, shift) => {
+    return get('/api/tobacco-inventory/previous', { date, shift })
+}
+
+export const selectInventoryContext = (date, shift) => {
+    return get('/api/tobacco-inventory/context', { date, shift })
 }
 
 export const saveRecordInventory = (data) => {

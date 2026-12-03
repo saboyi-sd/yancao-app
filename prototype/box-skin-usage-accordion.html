@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>纸箱使用记录 - 整体折叠原型</title>
+  <style>
+    :root {
+      --bg: #edf1f4;
+      --surface: #ffffff;
+      --surface-soft: #f7f9fa;
+      --border: #dfe5e8;
+      --text: #203138;
+      --muted: #78878e;
+      --green: #1e8b5d;
+      --green-dark: #176f4b;
+      --green-soft: #e9f6ef;
+      --blue-soft: #edf4fa;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 24px 14px 40px;
+      background: #edf1f4;
+      color: var(--text);
+      font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+    }
+
+    button,
+    input {
+      font: inherit;
+    }
+
+    button {
+      border: 0;
+      cursor: pointer;
+    }
+
+    .app-shell {
+      width: min(100%, 440px);
+      margin: 0 auto;
+    }
+
+    .page-title {
+      margin: 0 0 16px;
+      color: #1b2b32;
+      font-size: 22px;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    .stock-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1px;
+      overflow: hidden;
+      margin-bottom: 14px;
+      border: 1px solid #d4e7dd;
+      border-radius: 8px;
+      background: #d4e7dd;
+    }
+
+    .stock-item {
+      padding: 13px 14px;
+      background: #f0faf5;
+    }
+
+    .stock-label {
+      display: block;
+      margin-bottom: 5px;
+      color: #64756d;
+      font-size: 12px;
+    }
+
+    .stock-value {
+      color: #176a48;
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      color: #5e6e75;
+      font-size: 13px;
+    }
+
+    .meta-pill {
+      padding: 5px 10px;
+      border: 1px solid #d7dfe3;
+      border-radius: 999px;
+      background: #ffffff;
+    }
+
+    .usage-module {
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      box-shadow: 0 8px 24px rgba(31, 45, 51, 0.06);
+    }
+
+    .module-trigger {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      gap: 12px;
+      align-items: center;
+      width: 100%;
+      min-height: 66px;
+      padding: 14px 16px;
+      background: #ffffff;
+      color: inherit;
+      text-align: left;
+    }
+
+    .module-trigger:hover {
+      background: #fbfcfc;
+    }
+
+    .module-title {
+      display: block;
+      color: #26373e;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .module-summary {
+      display: block;
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .module-total {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 4px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--green-soft);
+      color: var(--green);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .module-total strong {
+      font-size: 18px;
+    }
+
+    .module-chevron {
+      width: 9px;
+      height: 9px;
+      border-right: 2px solid #7f8e95;
+      border-bottom: 2px solid #7f8e95;
+      transform: rotate(45deg) translateY(-2px);
+      transition: transform 180ms ease;
+    }
+
+    .usage-module.is-open .module-chevron {
+      transform: rotate(225deg) translate(-2px, -2px);
+    }
+
+    .usage-collapse {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 220ms ease;
+    }
+
+    .usage-module.is-open .usage-collapse {
+      grid-template-rows: 1fr;
+    }
+
+    .usage-content {
+      min-height: 0;
+      overflow: hidden;
+      border-top: 1px solid transparent;
+    }
+
+    .usage-module.is-open .usage-content {
+      border-top-color: var(--border);
+    }
+
+    .usage-items {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .usage-item {
+      padding: 13px 15px;
+      border-bottom: 1px solid #edf0f2;
+      background: #ffffff;
+    }
+
+    .usage-item.has-value {
+      background: #fbfdfc;
+    }
+
+    .usage-item__head {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .usage-mark {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 7px;
+      background: #eef3f4;
+      color: #506970;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .usage-item.has-value .usage-mark {
+      background: var(--green-soft);
+      color: var(--green);
+    }
+
+    .usage-name {
+      overflow: hidden;
+      color: #2a3a41;
+      font-size: 14px;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .quantity-control {
+      display: grid;
+      grid-template-columns: 34px 74px 34px;
+      gap: 5px;
+      align-items: stretch;
+    }
+
+    .step-button {
+      min-height: 36px;
+      border: 1px solid #cfd9dd;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #2d454e;
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .step-button:hover {
+      border-color: #82a99a;
+      background: #f3faf7;
+    }
+
+    .quantity-input {
+      width: 74px;
+      min-height: 36px;
+      border: 1px solid #bcc9ce;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #203138;
+      font-size: 16px;
+      font-weight: 700;
+      text-align: center;
+      outline: none;
+    }
+
+    .quantity-input:focus,
+    .detail-input:focus {
+      border-color: var(--green);
+      box-shadow: 0 0 0 2px rgba(30, 139, 93, 0.11);
+    }
+
+    .usage-detail {
+      display: none;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+      padding-left: 42px;
+    }
+
+    .usage-item.has-value .usage-detail {
+      display: grid;
+    }
+
+    .detail-input {
+      width: 100%;
+      min-height: 36px;
+      padding: 0 10px;
+      border: 1px solid #d2dcdf;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #304148;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .other-name {
+      display: none;
+    }
+
+    .usage-item[data-key="other"].has-value .other-name {
+      display: block;
+    }
+
+    .module-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 15px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-soft);
+    }
+
+    .footer-total {
+      color: #64757c;
+      font-size: 13px;
+    }
+
+    .footer-total strong {
+      margin-left: 4px;
+      color: var(--green);
+      font-size: 18px;
+    }
+
+    .collapse-button {
+      min-height: 34px;
+      padding: 0 14px;
+      border-radius: 6px;
+      background: var(--green);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .collapse-button:hover {
+      background: var(--green-dark);
+    }
+
+    .prototype-note {
+      margin: 14px 2px 0;
+      color: #87949a;
+      font-size: 12px;
+      text-align: center;
+    }
+
+    @media (max-width: 380px) {
+      body {
+        padding: 16px 10px 30px;
+      }
+
+      .stock-bar {
+        grid-template-columns: 1fr;
+      }
+
+      .module-summary {
+        display: none;
+      }
+
+      .quantity-control {
+        grid-template-columns: 30px 66px 30px;
+      }
+
+      .quantity-input {
+        width: 66px;
+      }
+
+      .usage-detail {
+        padding-left: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app-shell">
+    <h1 class="page-title">制丝车间片烟箱皮数量管理</h1>
+
+    <section class="stock-bar" aria-label="承接上班库存">
+      <div class="stock-item">
+        <span class="stock-label">承接烟箱库存</span>
+        <span class="stock-value">997 箱</span>
+      </div>
+      <div class="stock-item">
+        <span class="stock-label">承接纸板库存</span>
+        <span class="stock-value">3 箱</span>
+      </div>
+    </section>
+
+    <div class="meta-row">
+      <span class="meta-pill">日期：2026-11-12</span>
+      <span class="meta-pill">班组：甲班</span>
+    </div>
+
+    <section class="usage-module" id="usageModule">
+      <button
+        class="module-trigger"
+        id="moduleTrigger"
+        type="button"
+        aria-expanded="false"
+        aria-controls="usageContent"
+      >
+        <span>
+          <span class="module-title">纸箱使用记录</span>
+          <span class="module-summary" id="moduleSummary">点击展开填写</span>
+        </span>
+        <span class="module-total">合计 <strong id="headerTotal">0</strong> 箱</span>
+        <span class="module-chevron" aria-hidden="true"></span>
+      </button>
+
+      <div class="usage-collapse" id="usageContent">
+        <div class="usage-content">
+          <div class="usage-items" id="usageItems"></div>
+
+          <footer class="module-footer">
+            <span class="footer-total">纸箱使用合计 <strong id="footerTotal">0</strong> 箱</span>
+            <button class="collapse-button" id="collapseButton" type="button">收起</button>
+          </footer>
+        </div>
+      </div>
+    </section>
+
+    <p class="prototype-note">静态交互原型，仅用于确认整体折叠填写形式。</p>
+  </main>
+
+  <script>
+    (() => {
+      const categories = [
+        { key: "return", label: "退回西库", mark: "退" },
+        { key: "robot", label: "机械手垃", mark: "机" },
+        { key: "wrap", label: "卷包", mark: "卷" },
+        { key: "feeder", label: "加料机", mark: "加" },
+        { key: "dust", label: "除尘", mark: "除" },
+        { key: "powder", label: "烟沫", mark: "沫" },
+        { key: "stem", label: "梗签", mark: "梗" },
+        { key: "wet", label: "湿垃圾", mark: "湿" },
+        { key: "other", label: "其他", mark: "其" }
+      ];
+
+      const demoValues = {
+        return: 300,
+        wrap: 120,
+        dust: 20
+      };
+
+      const moduleElement = document.getElementById("usageModule");
+      const trigger = document.getElementById("moduleTrigger");
+      const itemsElement = document.getElementById("usageItems");
+      const headerTotal = document.getElementById("headerTotal");
+      const footerTotal = document.getElementById("footerTotal");
+      const moduleSummary = document.getElementById("moduleSummary");
+      const collapseButton = document.getElementById("collapseButton");
+
+      itemsElement.innerHTML = categories.map(category => `
+        <article class="usage-item" data-key="${category.key}" data-label="${category.label}">
+          <div class="usage-item__head">
+            <span class="usage-mark">${category.mark}</span>
+            <span class="usage-name">${category.label}</span>
+            <div class="quantity-control">
+              <button class="step-button minus" type="button" aria-label="减少${category.label}数量">−</button>
+              <input
+                class="quantity-input"
+                type="number"
+                min="0"
+                max="9999"
+                inputmode="numeric"
+                value="${demoValues[category.key] || 0}"
+                aria-label="${category.label}使用数量"
+              >
+              <button class="step-button plus" type="button" aria-label="增加${category.label}数量">+</button>
+            </div>
+          </div>
+          <div class="usage-detail">
+            <input
+              class="detail-input other-name"
+              type="text"
+              maxlength="50"
+              placeholder="具体用途"
+              aria-label="其他具体用途"
+            >
+            <input
+              class="detail-input remark-input"
+              type="text"
+              maxlength="100"
+              placeholder="备注（选填）"
+              aria-label="${category.label}备注"
+            >
+          </div>
+        </article>
+      `).join("");
+
+      const items = [...itemsElement.querySelectorAll(".usage-item")];
+
+      const getQuantity = item => Math.max(
+        0,
+        Math.min(9999, Number(item.querySelector(".quantity-input").value || 0))
+      );
+
+      const refresh = () => {
+        let total = 0;
+        let filledCount = 0;
+
+        items.forEach(item => {
+          const input = item.querySelector(".quantity-input");
+          const quantity = getQuantity(item);
+          input.value = quantity;
+          item.classList.toggle("has-value", quantity > 0);
+
+          if (quantity > 0) {
+            total += quantity;
+            filledCount += 1;
+          }
+        });
+
+        headerTotal.textContent = total;
+        footerTotal.textContent = total;
+        moduleSummary.textContent = filledCount > 0
+          ? `${filledCount} 项已填写 · 合计 ${total} 箱`
+          : "点击展开填写";
+      };
+
+      const setOpen = open => {
+        moduleElement.classList.toggle("is-open", open);
+        trigger.setAttribute("aria-expanded", String(open));
+        if (open) {
+          window.setTimeout(() => {
+            items.find(item => getQuantity(item) === 0)
+              ?.querySelector(".quantity-input")
+              .focus();
+          }, 220);
+        }
+      };
+
+      trigger.addEventListener("click", () => {
+        setOpen(!moduleElement.classList.contains("is-open"));
+      });
+
+      collapseButton.addEventListener("click", () => setOpen(false));
+
+      items.forEach(item => {
+        const quantityInput = item.querySelector(".quantity-input");
+        const minus = item.querySelector(".minus");
+        const plus = item.querySelector(".plus");
+        const otherName = item.querySelector(".other-name");
+        const remark = item.querySelector(".remark-input");
+
+        minus.addEventListener("click", () => {
+          quantityInput.value = Math.max(0, getQuantity(item) - 1);
+          refresh();
+        });
+
+        plus.addEventListener("click", () => {
+          quantityInput.value = Math.min(9999, getQuantity(item) + 1);
+          refresh();
+        });
+
+        quantityInput.addEventListener("input", refresh);
+        otherName.addEventListener("input", refresh);
+        remark.addEventListener("input", refresh);
+      });
+
+      refresh();
+    })();
+  </script>
+</body>
+</html>
