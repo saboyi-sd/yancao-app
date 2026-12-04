@@ -1,4 +1,4 @@
-{
+﻿{
 	"easycom": {
 	  "autoscan": true,
 	      "custom": {
@@ -295,6 +295,13 @@
 			"style" : 
 			{
 				"navigationBarTitleText" : "残烟丝管理"
+			}
+		},
+		{
+			"path" : "pages/produce/dottle-receive",
+			"style" : 
+			{
+				"navigationBarTitleText" : "烟丝接收记录"
 			}
 		},
 		{

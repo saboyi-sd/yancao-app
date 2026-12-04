@@ -13,7 +13,7 @@
     <view class="actions-section">
       <view class="actions-title">🛠️ 快速操作</view>
       <view class="action-buttons">
-        <view class="action-btn" @click="openReceiveForm">
+        <view class="action-btn" @click="goReceivePage">
           <text class="action-icon">📥</text>
           <text class="action-label">接收</text>
         </view>
@@ -278,6 +278,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import { getTobaccoAll } from '@/api/production'
 import { saveDottleInventory, selectdottle, queryDayDottle, queryExpireDottle} from '@/api/from'
 
@@ -346,6 +347,11 @@ const brandDottleId = ref('')
 // 选择牌号
 const selectBrand = (brandId) => {
   selectedBrandId.value = brandId
+}
+
+// 打开接收表单（跳转到独立页面）
+const goReceivePage = () => {
+  uni.navigateTo({ url: '/pages/produce/dottle-receive' })
 }
 
 // 打开接收表单
@@ -583,11 +589,20 @@ const loadTodayBlendRecords = async () => {
 }
 
 // 初始化
-onMounted(async () => {
+const loadData = async () => {
   const res = await getTobaccoAll()
   brands.value = res
   const dottleList = await selectdottle(brandDottleId.value)
   batches.value = dottleList
+}
+
+onMounted(() => {
+  loadData()
+})
+
+// 每次页面显示时刷新（从接收页返回时自动更新批次列表）
+onShow(() => {
+  loadData()
 })
 </script>
 
