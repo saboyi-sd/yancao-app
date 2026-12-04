@@ -23,6 +23,11 @@
           :border="false"
         />
         <u-cell
+          title="请假班次"
+          :value="getShiftText(leaveInfo.leaveShiftType)"
+          :border="false"
+        />
+        <u-cell
           title="请假时间"
           :value="`${leaveInfo.startTime} 至 ${leaveInfo.endTime}`"
           :border="false"
@@ -120,7 +125,7 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { getLeaveDetail, approveLeave, rejectLeave, deptApprove } from '@/api/leave';
+import { approveDeptLeave, approveGroupLeave, getLeaveDetail } from '@/api/leave'
 
 const leaveInfo = reactive({
   id: '',
@@ -130,7 +135,7 @@ const leaveInfo = reactive({
   endTime: '',
   reason: '',
   remark: '',
-  status: 'PENDING',
+  status: 'APPLYING',
   createTime: '',
   teamLeaderApproval: {
     approveRole: '',
@@ -151,29 +156,11 @@ const leaveInfo = reactive({
 
 const approvalRemark = ref('');
 const submitting = ref(false);
-const userInfo = ref({
-  role: '',
-  userId: ''
-});
+const canGroupApprove = ref(false);
+const canDeptApprove = ref(false);
 
 // 计算属性：是否可以审批
-const canApprove = computed(() => {
-  const userRole = userInfo.value.role;
-   const currentStatus = leaveInfo.teamLeaderApproval.status;
-  console.log(userRole, currentStatus);
-  
-  // 班长可以审批未审批的申请
-  if (userRole === '班长' && currentStatus === 'PENDING') {
-    return true;
-  }
-  
-  // 主任可以审批班长已批准的申请
-  if (userRole === '主任' && leaveInfo.teamLeaderApproval?.status === 'APPROVED') {
-    return true;
-  }
-  
-  return false;
-});
+const canApprove = computed(() => canGroupApprove.value || canDeptApprove.value);
 
 // 请假类型文本映射
 const leaveTypeMap = {
@@ -181,6 +168,11 @@ const leaveTypeMap = {
   'sick': '病假',
   'bereavement': '丧假',
   'marriage': '婚假',
+  'tanqin': '探亲假',
+  'annual': '年假',
+  'compensatory': '调休',
+  'huli': '护理假',
+  'gongshang': '工伤假',
   'other': '其他'
 };
 
@@ -188,18 +180,13 @@ const leaveTypeMap = {
 const statusMap = {
   'PENDING': '待审批',
   'APPROVED': '已批准',
-  'REJECTED': '已拒绝'
+  'REJECTED': '已拒绝',
+  'APPLYING': '审批中',
+  'CANCELLED': '已取消'
 };
 
 onLoad(async (options) => {
-  console.log('options', options);
   if (options.id) {
-    // 获取用户信息
-    userInfo.value = {
-      role: uni.getStorageSync('userInfo').mangerName || '',
-      userId: uni.getStorageSync('userId') || ''
-    };
-    
     await loadLeaveDetail(options.id);
   }
 });
@@ -208,10 +195,12 @@ onLoad(async (options) => {
 async function loadLeaveDetail(id) {
   try {
     const result = await getLeaveDetail(id);
-    console.log('获取请假详情:', result);
     
     // 填充请假信息
     Object.assign(leaveInfo, result.apply);
+    leaveInfo.imageUrls = result.imageUrls || [];
+    canGroupApprove.value = result.canGroupApprove === true;
+    canDeptApprove.value = result.canDeptApprove === true;
     
     // 处理审批信息
     if (result.approvals && Array.isArray(result.approvals)) {
@@ -238,8 +227,7 @@ async function loadLeaveDetail(id) {
       });
     }
   } catch (error) {
-    console.error('获取请假详情失败:', error);
-    uni.$u.toast('获取请假详情失败');
+    // 请求封装已经统一显示错误信息。
   }
 }
 
@@ -250,6 +238,15 @@ function getLeaveTypeText(typeStr) {
   return types.map(type => leaveTypeMap[type] || type).join('、');
 }
 
+function getShiftText(shiftType) {
+  const shiftMap = {
+    DAY: '白班 08:00 - 16:00',
+    MID: '中班 16:00 - 次日00:00',
+    NIGHT: '夜班 00:00 - 08:00'
+  }
+  return shiftMap[shiftType] || '-'
+}
+
 // 获取状态文本
 function getStatusText(status) {
   return statusMap[status] || status;
@@ -257,9 +254,10 @@ function getStatusText(status) {
 
 // 获取当前步骤
 function getCurrentStep() {
-  if (leaveInfo.status === 'PENDING') return 0;
+  if (leaveInfo.directorApproval.status === 'APPROVED') return 2;
+  if (leaveInfo.directorApproval.status === 'REJECTED') return 2;
+  if (leaveInfo.teamLeaderApproval.status === 'REJECTED') return 1;
   if (leaveInfo.teamLeaderApproval.status === 'APPROVED') return 1;
-  if (leaveInfo.directorApproval.status === 'REJECTED') return 1;
   return 0;
 }
 
@@ -310,19 +308,14 @@ async function handleApprove() {
   
   try {
     const approvalData = {
-      applyId: leaveInfo.id,
-      approveUser: userInfo.value.userId,
       approveOpinion: approvalRemark.value,
       approveStatus: 'APPROVED'
     };
-    if(userInfo.value.role === '班长'){
-      console.log(approvalData)
-      await approveLeave(approvalData);
-    }else{
-      await deptApprove(approvalData);
+    if (canGroupApprove.value) {
+      await approveGroupLeave(leaveInfo.id, approvalData);
+    } else {
+      await approveDeptLeave(leaveInfo.id, approvalData);
     }
-    
-    
     uni.$u.toast('批准成功');
     
     // 刷新页面
@@ -330,8 +323,7 @@ async function handleApprove() {
       loadLeaveDetail(leaveInfo.id);
     }, 500);
   } catch (error) {
-    console.error('批准失败:', error);
-    uni.$u.toast('批准失败，请重试');
+    // 请求封装已经统一显示错误信息。
   } finally {
     submitting.value = false;
   }
@@ -345,14 +337,14 @@ async function handleReject() {
   
   try {
     const rejectionData = {
-      id: leaveInfo.id,
-      approverId: userInfo.value.userId,
-      rejectRemark: approvalRemark.value,
-      approverRole: userInfo.value.role
+      approveStatus: 'REJECTED',
+      approveOpinion: approvalRemark.value
     };
-    
-    await rejectLeave(rejectionData);
-    
+    if (canGroupApprove.value) {
+      await approveGroupLeave(leaveInfo.id, rejectionData);
+    } else {
+      await approveDeptLeave(leaveInfo.id, rejectionData);
+    }
     uni.$u.toast('拒绝成功');
     
     // 刷新页面
@@ -360,8 +352,7 @@ async function handleReject() {
       loadLeaveDetail(leaveInfo.id);
     }, 500);
   } catch (error) {
-    console.error('拒绝失败:', error);
-    uni.$u.toast('拒绝失败，请重试');
+    // 请求封装已经统一显示错误信息。
   } finally {
     submitting.value = false;
   }

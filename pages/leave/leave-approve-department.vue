@@ -31,16 +31,18 @@
           <view class="item-header">
             <view class="user-info">
               <text class="user-name">{{ item.userName }}</text>
-              <text class="leave-type">{{ getLeaveTypeText(item.leaveType) }}</text>
+              <text class="leave-type">
+                {{ getLeaveTypeText(item.leaveType) }} · {{ getShiftText(item.leaveShiftType) }}
+              </text>
             </view>
           </view>
           <view class="item-content">
             <text class="leave-time">{{ item.startTime }} 至 {{ item.endTime }}</text>
-            <text class="leave-reason">{{ item.reason }}</text>
+            <text class="leave-reason">{{ item.remark || '无备注' }}</text>
           </view>
           <view class="item-footer">
             <text class="apply-time">申请时间：{{ item.createTime }}</text>
-            <view class="action-buttons" v-if="item.status === 'pending'">
+            <view class="action-buttons" v-if="activeStatus === 'PENDING'">
               <u-button
                 size="small"
                 type="default"
@@ -71,15 +73,13 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
-import { getDepartmentLeaveList, approveLeave, rejectLeave } from '@/api/leave';
+import { ref, onMounted } from 'vue'
+import { approveDeptLeave, getDepartmentLeaveList } from '@/api/leave'
 
 const activeStatus = ref('PENDING');
 const leaveList = ref([]);
 const loading = ref(true);
 const loadStatus = ref('loading');
-const hasMore = ref(true);
 
 // 状态列表
 const statusList = [
@@ -92,9 +92,9 @@ const statusList = [
 const leaveTypeMap = {
   'personal': '事假',
   'sick': '病假',
-  'bereavement': '丧假',
-  'marriage': '婚假',
   'tanqin': '探亲假',
+  'annual': '年假',
+  'compensatory': '调休',
   'huli': '护理假',
   'gongshang': '工伤假',
   'other': '其他'
@@ -113,16 +113,6 @@ onMounted(() => {
 
 // 加载请假列表
 async function loadLeaveList(isRefresh = false) {
-  if (isRefresh) {
-    leaveList.value = [];
-    hasMore.value = true;
-  }
-
-  if (!hasMore.value) {
-    loadStatus.value = 'nomore';
-    return;
-  }
-
   loading.value = true;
   
   try {
@@ -130,22 +120,10 @@ async function loadLeaveList(isRefresh = false) {
       status: activeStatus.value,
     };
     const result = await getDepartmentLeaveList(params);
-    
-    if (result && result.length > 0) {
-      if (isRefresh) {
-        leaveList.value = result;
-      } else {
-        leaveList.value = [...leaveList.value, ...result];
-      }
-      
-      hasMore.value = leaveList.value.length < result.total;
-      loadStatus.value = hasMore.value ? 'loading' : 'nomore';
-    } else {
-      loadStatus.value = 'nomore';
-    }
+    leaveList.value = Array.isArray(result) ? result : [];
+    loadStatus.value = 'nomore';
   } catch (error) {
-    console.error('获取请假列表失败:', error);
-    uni.$u.toast('获取请假列表失败');
+    // 请求封装已经统一显示错误信息。
   } finally {
     loading.value = false;
   }
@@ -159,9 +137,7 @@ function onStatusChange(value) {
 
 // 加载更多
 function loadMore() {
-  if (!loading.value && hasMore.value) {
-    loadLeaveList(false);
-  }
+  loadStatus.value = 'nomore';
 }
 
 // 查看详情
@@ -174,43 +150,39 @@ function viewDetail(item) {
 // 批准请假
 async function handleApprove(item) {
   try {
-    await approveLeave({
-      id: item.id,
-      approverId: uni.getStorageSync('userId'),
-      approveRemark: '同意请假'
+    await approveDeptLeave(item.id, {
+      approveStatus: 'APPROVED',
+      approveOpinion: '同意请假'
     });
-    
     uni.$u.toast('批准成功');
-    // 刷新列表
     loadLeaveList(true);
   } catch (error) {
-    console.error('批准失败:', error);
-    uni.$u.toast('批准失败，请重试');
+    // 请求封装已经统一显示错误信息。
   }
 }
 
 // 拒绝请假
 async function handleReject(item) {
   try {
-    await rejectLeave({
-      id: item.id,
-      approverId: uni.getStorageSync('userId'),
-      rejectRemark: '拒绝请假'
+    await approveDeptLeave(item.id, {
+      approveStatus: 'REJECTED',
+      approveOpinion: '不同意请假'
     });
-    
     uni.$u.toast('拒绝成功');
-    // 刷新列表
     loadLeaveList(true);
   } catch (error) {
-    console.error('拒绝失败:', error);
-    uni.$u.toast('拒绝失败，请重试');
+    // 请求封装已经统一显示错误信息。
   }
 }
 
 // 获取请假类型文本
 function getLeaveTypeText(typeStr) {
-  const types = typeStr.split(',');
+  const types = String(typeStr || '').split(',');
   return types.map(type => leaveTypeMap[type] || type).join('、');
+}
+
+function getShiftText(shiftType) {
+  return { DAY: '白班', MID: '中班', NIGHT: '夜班' }[shiftType] || ''
 }
 
 // 获取状态文本

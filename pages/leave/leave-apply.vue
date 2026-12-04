@@ -1,114 +1,101 @@
 <template>
-  <view class="container">
-    <scroll-view class="scroll-container" scroll-y>
-      <!-- 请假类型 -->
+  <view class="page">
+    <scroll-view scroll-y class="scroll-view">
       <view class="section">
         <view class="section-title">请假类型</view>
-        <view class="checkbox-container">
-          <view 
-            v-for="item in leaveTypeOptions" 
+        <view class="type-grid">
+          <view
+            v-for="item in leaveTypeOptions"
             :key="item.value"
-            class="checkbox-item"
-            :class="{ 'selected': form.leaveType === item.value }"
-            @click="toggleType(item.value)"
+            class="type-item"
+            :class="{ selected: form.leaveType === item.value }"
+            @click="form.leaveType = item.value"
           >
-            <view class="checkbox-icon" :class="{ 'checked': form.leaveType === item.value }">
-              <text v-if="form.leaveType === item.value" class="checkmark">✓</text>
-            </view>
-            <text class="checkbox-label">{{ item.label }}</text>
+            {{ item.label }}
           </view>
         </view>
       </view>
 
-      <!-- 请假时间 -->
       <view class="section">
-        <view class="section-title">请假时间</view>
-        <view class="time-inputs">
-          <view class="input-row" @click="openStartPicker">
-            <text class="input-label">开始时间</text>
-            <view class="input-value">{{ form.startTime ? form.startTime : '请选择开始时间' }}</view>
-            <text class="arrow">›</text>
-          </view>
-          <view class="input-row" @click="openEndPicker">
-            <text class="input-label">结束时间</text>
-            <view class="input-value">{{ form.endTime ? form.endTime : '请选择结束时间' }}</view>
-            <text class="arrow">›</text>
+        <view class="section-title">请假班次</view>
+        <view class="shift-list">
+          <view
+            v-for="shift in shiftOptions"
+            :key="shift.value"
+            class="shift-item"
+            :class="{ selected: form.leaveShiftType === shift.value }"
+            @click="form.leaveShiftType = shift.value"
+          >
+            <view class="shift-badge">{{ shift.badge }}</view>
+            <view class="shift-content">
+              <text class="shift-name">{{ shift.label }}</text>
+              <text class="shift-time">{{ shift.time }}</text>
+            </view>
+            <view class="shift-check" :class="{ checked: form.leaveShiftType === shift.value }">
+              <text v-if="form.leaveShiftType === shift.value">✓</text>
+            </view>
           </view>
         </view>
       </view>
 
-      <!-- 备注 -->
+      <view class="section">
+        <view class="section-title">请假日期</view>
+        <picker mode="date" :value="form.startDate" @change="onStartDateChange">
+          <view class="date-row">
+            <text class="date-label">开始日期</text>
+            <text class="date-value">{{ form.startDate || '请选择' }}</text>
+            <text class="arrow">›</text>
+          </view>
+        </picker>
+        <picker mode="date" :value="form.endDate" @change="onEndDateChange">
+          <view class="date-row">
+            <text class="date-label">结束日期</text>
+            <text class="date-value">{{ form.endDate || '请选择' }}</text>
+            <text class="arrow">›</text>
+          </view>
+        </picker>
+        <view class="range-summary">
+          <text>共 {{ leaveDays }} 天，{{ totalHours }} 小时</text>
+          <text class="range-time">{{ calculatedTimeRange }}</text>
+        </view>
+      </view>
+
       <view class="section">
         <view class="section-title">备注</view>
         <textarea
           v-model="form.remark"
-          placeholder="请填写备注信息（可选）"
-          class="remark-textarea"
+          class="remark"
           maxlength="100"
+          placeholder="请填写备注信息（可选）"
         />
         <view class="char-count">{{ form.remark.length }}/100</view>
       </view>
 
-      <!-- 上传附件 -->
       <view class="section">
         <view class="section-title">上传附件</view>
         <view class="upload-container">
-          <upload-image
-            ref="uploadRef"
-            title="最多上传三张图片"
-            :max-count="3"
-          />
+          <upload-image ref="uploadRef" title="最多上传三张图片" :max-count="3" />
         </view>
       </view>
 
-      <!-- 提交按钮 -->
       <view class="submit-section">
-        <button 
-          class="submit-btn" 
-          :class="{ 'btn-disabled': submitting }"
-          :disabled="submitting"
-          @click="handleSubmit"
-        >
+        <button class="submit-button" :disabled="submitting" @click="handleSubmit">
           {{ submitting ? '提交中...' : '提交请假申请' }}
         </button>
       </view>
-
-      <!-- 空白占位 -->
-      <view style="height: 30px;"></view>
+      <view class="bottom-space"></view>
     </scroll-view>
-
-    <!-- 开始时间选择器 -->
-    <up-datetime-picker
-      :show="showStartPicker"
-      v-model="startTimeValue"
-      mode="datetime"
-      @confirm="showStartPicker = false"
-      @cancel="showStartPicker = false"
-    ></up-datetime-picker>
-
-    <!-- 结束时间选择器 -->
-    <up-datetime-picker
-      :show="showEndPicker"
-      v-model="endTimeValue"
-      mode="datetime"
-      @confirm="showEndPicker = false"
-      @cancel="showEndPicker = false"
-    ></up-datetime-picker>
   </view>
 </template>
 
 <script setup>
-import { ref, reactive, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import UploadImage from '@/components/UploadImage.vue'
-import { applyLeave} from '@/api/leave'
-const submitting = ref(false);
-const uploadRef = ref(null);
-const showStartPicker = ref(false);
-const showEndPicker = ref(false);
-const startTimeValue = ref(Date.now());
-const endTimeValue = ref(Date.now());
+import { applyLeave } from '@/api/leave'
 
-// 请假类型选项
+const submitting = ref(false)
+const uploadRef = ref(null)
+
 const leaveTypeOptions = [
   { label: '事假', value: 'personal' },
   { label: '病假', value: 'sick' },
@@ -118,295 +105,333 @@ const leaveTypeOptions = [
   { label: '护理假', value: 'huli' },
   { label: '工伤假', value: 'gongshang' },
   { label: '其他', value: 'other' }
-];
+]
 
-// 表单数据
+const shiftOptions = [
+  { value: 'DAY', label: '白班', badge: '白', time: '08:00 - 16:00' },
+  { value: 'MID', label: '中班', badge: '中', time: '16:00 - 次日 00:00' },
+  { value: 'NIGHT', label: '夜班', badge: '夜', time: '00:00 - 08:00' }
+]
+
+const today = formatDate(new Date())
 const form = reactive({
-  leaveType: '',
-  startTime: '',
-  endTime: '',
+  leaveType: 'personal',
+  leaveShiftType: 'DAY',
+  startDate: today,
+  endDate: today,
   remark: ''
-});
+})
 
-// 格式化日期
-function formatDate(timestamp) {
-  if (!timestamp || isNaN(timestamp)) return '';
-  const date = new Date(timestamp);
-  const year = date.getFullYear();
-  const month = (date.getMonth() + 1).toString().padStart(2, '0');
-  const day = date.getDate().toString().padStart(2, '0');
-  const hours = date.getHours().toString().padStart(2, '0');
-  const minutes = date.getMinutes().toString().padStart(2, '0');
-  const seconds = date.getSeconds().toString().padStart(2, '0');
-  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
-}
+const selectedShift = computed(() =>
+  shiftOptions.find(item => item.value === form.leaveShiftType)
+)
 
-// 监听时间变化
-watch(startTimeValue, (newVal) => {
-  form.startTime = formatDate(newVal);
-});
+const leaveDays = computed(() => {
+  if (!form.startDate || !form.endDate) return 0
+  const start = new Date(`${form.startDate}T00:00:00`)
+  const end = new Date(`${form.endDate}T00:00:00`)
+  if (end < start) return 0
+  return Math.floor((end.getTime() - start.getTime()) / 86400000) + 1
+})
 
-watch(endTimeValue, (newVal) => {
-  form.endTime = formatDate(newVal);
-});
+const totalHours = computed(() => leaveDays.value * 8)
 
-// 切换请假类型
-function toggleType(value) {
-  form.leaveType = value;
-}
-
-// 打开开始时间选择器
-function openStartPicker() {
-  if (form.startTime) {
-    const timestamp = new Date(form.startTime).getTime();
-    if (!isNaN(timestamp)) {
-      startTimeValue.value = timestamp;
-    }
+const calculatedTimeRange = computed(() => {
+  if (!form.startDate || !form.endDate || leaveDays.value === 0) return ''
+  if (form.leaveShiftType === 'DAY') {
+    return `${form.startDate} 08:00 至 ${form.endDate} 16:00`
   }
-  showStartPicker.value = true;
-}
-
-// 打开结束时间选择器
-function openEndPicker() {
-  if (form.endTime) {
-    const timestamp = new Date(form.endTime).getTime();
-    if (!isNaN(timestamp)) {
-      endTimeValue.value = timestamp;
-    }
+  if (form.leaveShiftType === 'MID') {
+    return `${form.startDate} 16:00 至 ${nextDate(form.endDate)} 00:00`
   }
-  showEndPicker.value = true;
+  return `${form.startDate} 00:00 至 ${form.endDate} 08:00`
+})
+
+function onStartDateChange(event) {
+  form.startDate = event.detail.value
+  if (form.endDate < form.startDate) {
+    form.endDate = form.startDate
+  }
 }
 
-// 表单验证
+function onEndDateChange(event) {
+  form.endDate = event.detail.value
+}
+
 function validateForm() {
   if (!form.leaveType) {
-    uni.showToast({
-      title: '请选择请假类型',
-      icon: 'none'
-    });
-    return false;
+    showToast('请选择请假类型')
+    return false
   }
-  if (!form.startTime) {
-    uni.showToast({
-      title: '请选择开始时间',
-      icon: 'none'
-    });
-    return false;
+  if (!form.leaveShiftType) {
+    showToast('请选择请假班次')
+    return false
   }
-  if (!form.endTime) {
-    uni.showToast({
-      title: '请选择结束时间',
-      icon: 'none'
-    });
-    return false;
+  if (!form.startDate || !form.endDate) {
+    showToast('请选择请假日期')
+    return false
   }
-  return true;
+  if (form.endDate < form.startDate) {
+    showToast('结束日期不能早于开始日期')
+    return false
+  }
+  if (leaveDays.value > 31) {
+    showToast('单次请假不能超过31天')
+    return false
+  }
+  return true
 }
 
-// 提交表单
 async function handleSubmit() {
-  if (!validateForm()) return;
-  if (submitting.value) return;
-
-  submitting.value = true;
-  
+  if (!validateForm() || submitting.value) return
+  submitting.value = true
   try {
-    // 上传图片
-    await uploadRef.value.triggerUpload();
-    const imageUrls = uploadRef.value.getUploadedUrls();
-
-    const userInfo = uni.getStorageSync('userInfo') || {};
-
-    // 构建请假数据
-    const leaveData = {
-      userId: uni.getStorageSync('userId'),
-      userName: userInfo.username || '',
-      groupName: userInfo.className || '',
+    await uploadRef.value.triggerUpload()
+    const imageUrls = uploadRef.value.getUploadedUrls()
+    await applyLeave({
       leaveType: form.leaveType,
-      startTime: form.startTime,
-      endTime: form.endTime,
+      leaveShiftType: form.leaveShiftType,
+      startDate: form.startDate,
+      endDate: form.endDate,
       images: imageUrls.join(','),
       remark: form.remark
-    };
-    
-    console.log('提交的请假数据:', leaveData);
-    
-    // 调用API
-    await applyLeave(leaveData);
-
+    })
     uni.showToast({
-      title: '请假申请提交成功！',
+      title: '请假申请提交成功',
       icon: 'success'
-    });
-    
-    // 跳转回上一页
-    setTimeout(() => {
-      uni.navigateBack();
-    }, 800);
-
-  } catch (err) {
-    console.error('提交失败:', err);
-    uni.showToast({
-      title: err.message || '请假申请提交失败，请重试',
-      icon: 'none'
-    });
+    })
+    setTimeout(() => uni.navigateBack(), 800)
+  } catch (error) {
+    // 请求封装已经统一显示错误信息。
   } finally {
-    submitting.value = false;
+    submitting.value = false
   }
+}
+
+function formatDate(date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function nextDate(dateValue) {
+  const date = new Date(`${dateValue}T00:00:00`)
+  date.setDate(date.getDate() + 1)
+  return formatDate(date)
+}
+
+function showToast(title) {
+  uni.showToast({ title, icon: 'none' })
 }
 </script>
 
 <style lang="scss">
 page {
-  background-color: #f5f5f5;
+  background: #f5f7fa;
 }
+</style>
 
-.container {
+<style lang="scss" scoped>
+.page {
   min-height: 100vh;
-  background-color: #f5f5f5;
+  background: #f5f7fa;
 }
 
-.scroll-container {
+.scroll-view {
+  width: 100%;
   height: 100vh;
-  padding: 0 15px 120px;
+  padding: 0 24rpx;
+  box-sizing: border-box;
 }
 
 .section {
-  background-color: #fff;
-  margin: 12px 0;
-  border-radius: 10px;
-  overflow: hidden;
+  margin-top: 20rpx;
+  padding: 28rpx;
+  border-radius: 16rpx;
+  background: #fff;
 }
 
 .section-title {
-  padding: 15px 15px 10px;
-  font-size: 16px;
-  font-weight: 500;
-  color: #333;
-  border-bottom: 1px solid #eee;
+  margin-bottom: 24rpx;
+  color: #303133;
+  font-size: 30rpx;
+  font-weight: 600;
 }
 
-.checkbox-container {
+.type-grid {
   display: flex;
   flex-wrap: wrap;
-  padding: 10px 15px;
-  gap: 12px;
+  gap: 18rpx;
 }
 
-.checkbox-item {
+.type-item {
+  min-width: 118rpx;
+  padding: 14rpx 24rpx;
+  border: 2rpx solid #dcdfe6;
+  border-radius: 32rpx;
+  color: #606266;
+  font-size: 26rpx;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.type-item.selected {
+  border-color: #409eff;
+  background: #ecf5ff;
+  color: #337ecc;
+  font-weight: 600;
+}
+
+.shift-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.shift-item {
   display: flex;
   align-items: center;
-  padding: 8px 12px;
-  border: 1px solid #ddd;
-  border-radius: 20px;
-  background-color: #fafafa;
-  transition: all 0.3s ease;
+  padding: 24rpx;
+  border: 2rpx solid #dcdfe6;
+  border-radius: 14rpx;
 }
 
-.checkbox-item.selected {
-  border-color: #007aff;
-  background-color: #e6f2ff;
+.shift-item.selected {
+  border-color: #409eff;
+  background: #f2f8ff;
 }
 
-.checkbox-icon {
-  width: 18px;
-  height: 18px;
-  border: 1px solid #ccc;
+.shift-badge {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
+  background: #ecf5ff;
+  color: #337ecc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+
+.shift-content {
+  flex: 1;
+  margin-left: 22rpx;
+}
+
+.shift-name {
+  display: block;
+  color: #303133;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.shift-time {
+  display: block;
+  margin-top: 6rpx;
+  color: #909399;
+  font-size: 24rpx;
+}
+
+.shift-check {
+  width: 36rpx;
+  height: 36rpx;
+  border: 2rpx solid #c0c4cc;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-right: 6px;
-  font-size: 12px;
-  color: white;
+  color: #fff;
+  font-size: 24rpx;
 }
 
-.checkbox-icon.checked {
-  background-color: #007aff;
-  border-color: #007aff;
+.shift-check.checked {
+  border-color: #409eff;
+  background: #409eff;
 }
 
-.checkmark {
-  font-size: 12px;
-  line-height: 1;
-}
-
-.checkbox-label {
-  font-size: 14px;
-  color: #333;
-}
-
-.time-inputs {
-  padding: 10px 15px;
-}
-
-.input-row {
+.date-row {
   display: flex;
   align-items: center;
-  padding: 12px 0;
-  border-bottom: 1px solid #eee;
+  min-height: 88rpx;
+  border-bottom: 1rpx solid #ebeef5;
 }
 
-.input-row:last-child {
-  border-bottom: none;
+.date-label {
+  width: 150rpx;
+  color: #303133;
+  font-size: 28rpx;
 }
 
-.input-label {
-  font-size: 15px;
-  color: #333;
-  width: 80px;
-}
-
-.input-value {
+.date-value {
   flex: 1;
-  font-size: 14px;
-  color: #666;
+  color: #606266;
+  font-size: 28rpx;
 }
 
 .arrow {
-  font-size: 18px;
-  color: #ccc;
-  margin-left: 5px;
+  color: #c0c4cc;
+  font-size: 38rpx;
 }
 
-.remark-textarea {
+.range-summary {
+  margin-top: 20rpx;
+  padding: 18rpx;
+  border-radius: 10rpx;
+  background: #f5f7fa;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  color: #409eff;
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.range-time {
+  color: #909399;
+  font-size: 23rpx;
+  font-weight: 400;
+}
+
+.remark {
   width: 100%;
-  min-height: 100px;
-  padding: 15px;
-  font-size: 14px;
-  color: #333;
-  line-height: 1.5;
-  border: none;
+  min-height: 150rpx;
+  color: #303133;
+  font-size: 28rpx;
+  line-height: 1.6;
+  box-sizing: border-box;
 }
 
 .char-count {
   text-align: right;
-  padding: 5px 15px 15px;
-  font-size: 12px;
-  color: #999;
+  color: #909399;
+  font-size: 22rpx;
 }
 
 .upload-container {
-  padding: 15px;
+  min-height: 100rpx;
 }
 
 .submit-section {
-  padding: 20px 15px;
-  margin: 20px 0 0;
+  padding: 36rpx 0 20rpx;
 }
 
-.submit-btn {
+.submit-button {
   width: 100%;
-  height: 48px;
-  background: linear-gradient(135deg, #007aff, #00aaff);
-  color: white;
-  border: none;
-  border-radius: 24px;
-  font-size: 16px;
-  font-weight: 500;
+  height: 92rpx;
+  border-radius: 46rpx;
+  background: #409eff;
+  color: #fff;
+  font-size: 30rpx;
+  line-height: 92rpx;
 }
 
-.btn-disabled {
-  background: #ccc;
+.submit-button[disabled] {
+  background: #a0cfff;
+}
+
+.bottom-space {
+  height: calc(40rpx + env(safe-area-inset-bottom));
 }
 </style>

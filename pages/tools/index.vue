@@ -21,6 +21,12 @@ import { ref, computed, onMounted } from 'vue'
 // 用户信息
 const userInfo = ref({})
 const isAdmin = computed(() => userInfo.value.mangerName != '成员')
+const isTeamLeader = computed(() =>
+  ['班长', '副班长'].includes(userInfo.value.classRole || userInfo.value.mangerName)
+)
+const isDepartmentApprover = computed(() =>
+  ['主任', '副主任', '管理员'].includes(userInfo.value.groupRole || userInfo.value.mangerName)
+)
 
 // 动态工具列表pages/admin/group
 const toolList = computed(() => {
@@ -38,12 +44,12 @@ const toolList = computed(() => {
   ]
 
   // 添加班长权限的工具
-  if (userInfo.value.mangerName === '班长') {
+  if (isTeamLeader.value) {
     list.push({ name: 'leave-team', title: '班组请假审批', emoji: '👥' })
   }
 
   // 添加管理员/主任权限的工具
-  if (userInfo.value.mangerName === '主任') {
+  if (isDepartmentApprover.value) {
     list.push({ name: 'leave-department', title: '车间请假审批', emoji: '🏭' })
   }
 
