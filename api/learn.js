@@ -1,6 +1,12 @@
-import { post, get } from '@/utils/request'
+import { get } from '@/utils/request'
 
-// 这个获取学习
+export const getLearnCategories = () => {
+  return get('/api/learning/categories', undefined, {
+    showLoading: false,
+    showError: false
+  });
+};
+
 export const getLearnResource = (id) => {
     return get(`/api/learning/resource/getByType`, {id: id});
 };

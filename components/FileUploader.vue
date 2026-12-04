@@ -271,10 +271,14 @@ export default {
           current: file.url
         });
       } else if (this.isPdfFile(file.name)) {
-        // 对于 PDF，可以使用 web-view 打开
+        // #ifdef H5
+        window.open(file.url, '_blank', 'noopener,noreferrer')
+        // #endif
+        // #ifndef H5
         uni.navigateTo({
-          url: `/pages/pdf-viewer?url=${encodeURIComponent(file.url)}`
+          url: `/pages/study/pdf-reader?fileUrl=${encodeURIComponent(file.url)}&title=${encodeURIComponent(file.name || 'PDF阅读')}`
         });
+        // #endif
       } else {
         uni.showToast({
           title: '该文件类型暂不支持预览',

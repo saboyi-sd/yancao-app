@@ -1,10 +1,11 @@
 // utils/mqtt-with-notification.js
 import mqtt from 'mqtt/dist/mqtt'
 import { pushNotification } from './notificationHelper.js'
+import { getMqttWebSocketUrl, getServerHost } from './serverConfig.js'
 
 // MQTT 配置
 const MQTT_CONFIG = {
-  host: '192.168.3.185',
+  host: getServerHost(),
   port: 8083,
   username: 'admin',
   password: 'yyg198295',
@@ -65,12 +66,16 @@ class MQTTClientWithNotification {
           console.warn('没有通知权限，消息将无法显示')
         }
         
-        // 构建 WebSocket URL (App使用wx://)
-        const wsUrl = `wx://${this.config.host}:${this.config.port}/mqtt`
+        this.config.host = getServerHost()
+        const wsUrl = getMqttWebSocketUrl()
         
         console.log('正在连接 MQTT:', wsUrl)
         
         try {
+          if (this.client) {
+            this.client.end(true)
+            this.client = null
+          }
           this.client = mqtt.connect(wsUrl, this.config.options)
           
           // 连接成功

@@ -29,8 +29,8 @@
           ></image>
           <view class="content-info">
             <text class="title">{{ item.title }}</text>
-            <text class="description">{{ item.content || '暂无描述' }}</text>
-            <text class="time">{{ formatDate(item.createdAt) }}</text>
+            <text class="description">{{ item.text || '暂无描述' }}</text>
+            <text class="time">{{ formatDate(item.createTime) }}</text>
           </view>
         </view>
 
@@ -78,8 +78,13 @@
 
 <script setup>
 import { ref, onMounted } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
-import { getPromotionList, toggleCarousel } from '@/api/notice';
+import { onReachBottom, onShow } from '@dcloudio/uni-app';
+import {
+  deletePromotion as deletePromotionApi,
+  getPromotionPage,
+  updatePromotionBanner
+} from '@/api/notice';
+import { canManageContent } from '@/utils/auth';
 
 // 响应式数据
 const promotionList = ref([]);
@@ -87,23 +92,13 @@ const loading = ref(false);
 const searchKeyword = ref('');
 const showDeleteModal = ref(false);
 const currentItem = ref(null);
-
-// API函数（需要根据你的后端接口实现）
-const api = {
-  
-  // 删除宣传信息
-  deletePromotion: async (id) => {
-    return await uni.request({
-      url: `/api/promotion/${id}`,
-      method: 'DELETE'
-    });
-  }
-};
+const pageNum = ref(1);
+const total = ref(0);
+const pageSize = 20;
 
 // 检查管理员权限
 const checkAdminPermission = () => {
-  const userInfo = uni.getStorageSync('userInfo');
-  if (userInfo?.role !== 'ADMIN') {
+  if (!canManageContent()) {
     uni.showToast({
       title: '权限不足',
       icon: 'none'
@@ -115,25 +110,28 @@ const checkAdminPermission = () => {
 };
 
 // 加载宣传信息列表
-const loadPromotionList = async () => {
+const loadPromotionList = async (reset = false) => {
   if (!checkAdminPermission()) return;
-  
+
+  if (reset) {
+    pageNum.value = 1;
+  }
   loading.value = true;
   try {
-    const params = {};
-    if (searchKeyword.value) {
-      params.keyword = searchKeyword.value;
-    }
-    
-    const response = await getPromotionList(params);
-	console.log(response)
-    promotionList.value = response || [];
+    const response = await getPromotionPage({
+      pageNum: pageNum.value,
+      pageSize,
+      keyword: searchKeyword.value.trim() || undefined
+    });
+    const rows = response?.list || [];
+    promotionList.value = reset ? rows : [...promotionList.value, ...rows];
+    total.value = response?.total || 0;
   } catch (error) {
     console.error('加载宣传信息失败:', error);
-    uni.showToast({
-      title: '加载失败',
-      icon: 'none'
-    });
+    if (reset) {
+      promotionList.value = [];
+      total.value = 0;
+    }
   } finally {
     loading.value = false;
   }
@@ -147,22 +145,21 @@ const formatDate = (timestamp) => {
 
 // 搜索处理
 const handleSearch = () => {
-  loadPromotionList();
+  loadPromotionList(true);
 };
 
 const handleSearchClear = () => {
   searchKeyword.value = '';
-  loadPromotionList();
+  loadPromotionList(true);
 };
 
 // 切换轮播图状态
 const handleToggleCarousel = async (item, event) => {
   const isInCarousel = event.detail.value;
+  const previousValue = item.isBanner;
+  item.isBanner = isInCarousel ? 1 : 0;
   try {
-    await toggleCarousel(item.id, isInCarousel);
-    
-    // 更新本地状态
-    item.isInCarousel = isInCarousel;
+    await updatePromotionBanner(item.id, isInCarousel);
     
     uni.showToast({
       title: isInCarousel ? '已添加到轮播图' : '已从轮播图移除',
@@ -170,20 +167,18 @@ const handleToggleCarousel = async (item, event) => {
     });
   } catch (error) {
     console.error('切换轮播图状态失败:', error);
+    item.isBanner = previousValue;
     uni.showToast({
       title: '操作失败',
       icon: 'none'
     });
-    
-    // 恢复原状态
-    item.isInCarousel = !isInCarousel;
   }
 };
 
 // 查看详情
 const viewDetail = (item) => {
   uni.navigateTo({
-    url: `/pages/user/detail?id=${item.id}&type=promotion`
+    url: `/pages/admin/article-detail?id=${item.id}`
   });
 };
 
@@ -197,7 +192,7 @@ const handleAddPromotion = () => {
 // 编辑宣传信息
 const handleEdit = (item) => {
   uni.navigateTo({
-    url: `/pages/user/edit-promotion?id=${item.id}`
+    url: `/pages/admin/article?id=${item.id}`
   });
 };
 
@@ -211,15 +206,14 @@ const confirmDelete = async () => {
   if (!currentItem.value) return;
   
   try {
-    await api.deletePromotion(currentItem.value.id);
+    await deletePromotionApi(currentItem.value.id);
     
     uni.showToast({
       title: '删除成功',
       icon: 'success'
     });
     
-    // 重新加载列表
-    loadPromotionList();
+    loadPromotionList(true);
   } catch (error) {
     console.error('删除失败:', error);
     uni.showToast({
@@ -234,11 +228,17 @@ const confirmDelete = async () => {
 
 // 页面显示时加载数据
 onShow(() => {
-  loadPromotionList();
+  loadPromotionList(true);
 });
 
 onMounted(() => {
   checkAdminPermission();
+});
+
+onReachBottom(() => {
+  if (loading.value || promotionList.value.length >= total.value) return;
+  pageNum.value += 1;
+  loadPromotionList();
 });
 </script>
 

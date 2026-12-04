@@ -23,7 +23,10 @@
         <view 
           v-for="(order, index) in workOrders.list" 
           :key="order.id"
-          :class="['work-order-item', { 'has-remark': order.remark, 'has-verify-btn': isForeman }]"
+          :class="['work-order-item', {
+            'has-remark': order.remark,
+            'has-verify-btn': isForeman || order.tasks?.length > 1
+          }]"
         >
           <!-- 工单主体（点击跳转） -->
           <view class="order-body" @click="navigateToPositionVerification(order)">
@@ -113,9 +116,32 @@
             </view>
           </view>
           
-          <!-- 三级验证按钮（段长显示） -->
-          <view v-if="isForeman" class="three-level-verify-btn" @click.stop="navigateToThreeLevelVerify(order)">
-            三级验证
+          <!-- 多岗位用户和审核角色需要先查看本班组/本工段的岗位总览 -->
+          <view v-if="isForeman || order.tasks?.length > 1" class="three-level-verify-btn" @click.stop="navigateToThreeLevelVerify(order)">
+            岗位总览
+          </view>
+          <view v-if="order.canInitiateHandover || order.canConfirmHandover" class="handover-actions">
+            <view
+              v-if="order.canInitiateHandover"
+              class="handover-btn handover-btn--initiate"
+              @click.stop="handleHandover(order, 'initiate')"
+            >
+              发起交班
+            </view>
+            <view
+              v-if="order.canConfirmHandover"
+              class="handover-btn handover-btn--confirm"
+              @click.stop="handleHandover(order, 'confirm')"
+            >
+              确认交班
+            </view>
+            <view
+              v-if="order.canConfirmHandover"
+              class="handover-btn handover-btn--reject"
+              @click.stop="handleHandover(order, 'reject')"
+            >
+              退回交接
+            </view>
           </view>
         </view>
         
@@ -132,7 +158,12 @@
 
 <script setup>
 import { ref, onMounted, computed } from 'vue'
-import { get, post } from '../../utils/request'
+import {
+  getTodayWorkOrders,
+  initiateShiftHandover,
+  confirmShiftHandover,
+  rejectShiftHandover
+} from '@/api/production.js'
 
 // Toast相关状态
 const showToast = ref(false)
@@ -177,8 +208,10 @@ const userInfo = ref(uni.getStorageSync('userInfo') || {})
 const isForeman = computed(() => {
   const position = userInfo.value.position || ''
   const supportPosition = userInfo.value.support_position || ''
-  // 判断position或support_position是否包含"段长"（不区分大小写）
-  return position.includes('段长') || supportPosition.includes('段长')
+  const roles = userInfo.value.approvalRoles || []
+  return position.includes('段长')
+    || supportPosition.includes('段长')
+    || roles.some(role => role.roleCode === 'SECTION_LEADER')
 })
 
 // 处理备注按钮点击
@@ -215,232 +248,157 @@ const formatDate = (dateString) => {
 // 工单编号文本提取（适配不同工单名称）
 const getOrderNumberText = (number) => {
   // 提取工单编号中的数字（如“预混柜1号”→“1”，“混丝柜12号”→“12”）
-  const match = number.match(/\d+/)
-  return match ? match[0] : number.slice(0, 2) // 无数字时取前2个字符
+  const text = String(number || '')
+  const match = text.match(/\d+/)
+  return match ? match[0] : text.slice(0, 2)
 }
 
 // 工单编号背景色（按工单类型区分）
 const getOrderNumberBg = (number) => {
-  if (number.includes('预混柜')) return '#409eff' // 蓝色
-  if (number.includes('混丝柜')) return '#67c23a' // 绿色
-  if (number.includes('梗线')) return '#e6a23c' // 橙色
+  const text = String(number || '')
+  if (text.includes('预混柜')) return '#409eff' // 蓝色
+  if (text.includes('混丝柜')) return '#67c23a' // 绿色
+  if (text.includes('梗线')) return '#e6a23c' // 橙色
   return '#909399' // 默认灰色
 }
 
-// 跳转到岗位验证页面（原有逻辑）
-const navigateToPositionVerification = async (order) => {
-  try {
-    // 先将工单信息保存到全局状态
-    const app = getApp()
-    if (app && app.globalData) {
-      app.globalData.currentOrder = {
-        id: order.id,
-        batchNo: order.batchNo,
-        brand: order.brand,
-        number: order.number,
-        line: order.line || '',
-        yield: order.yield || '',
-        remark: order.remark || ''
-      }
+const setCurrentOrder = (order) => {
+  const app = getApp()
+  if (app && app.globalData) {
+    app.globalData.currentOrder = {
+      id: order.id,
+      batchNo: order.batchNo,
+      brand: order.brand,
+      number: order.number,
+      line: order.line || '',
+      yield: order.yield || '',
+      remark: order.remark || ''
     }
-    
-    // 获取用户ID
-    const userId = getUserInfo()
-    if (!userId) {
-      console.error('无法获取用户ID')
-      showToastMessage('用户信息无效', 'error')
-      // 默认跳转到岗位验证页面
-      uni.navigateTo({
-        url: `/pages/produce/position-verification?id=${1}&batchNo=${'123'}&brand=${encodeURIComponent(order.brand)}&number=${encodeURIComponent(order.number)}&yield=${encodeURIComponent(order.yield || '')}`
-      });
-      return
-    }
-	
-	const res = uni.getStorageSync('userInfo') || {}
-	
-    try {
-      if (res && (res.role === 'ADMIN'||res.position.includes('丝库工/跟班验证员'))) {
-        console.log('用户角色为ADMIN，跳转到所有岗位验证页面')
-        uni.navigateTo({
-          url: `/pages/produce/position-verification?id=${order.id}&batchNo=${order.batchNo}&brand=${encodeURIComponent(order.brand)}&number=${encodeURIComponent(order.number)}&yield=${encodeURIComponent(order.yield || '')}`
-        })
-      } else if (res && res.role === 'USER') {
-        try {
-          // 调用权限验证接口，使用用户岗位和工单线组进行验证
-          const checkPermissionData = {
-            position: res.position || '',
-            currentLine: order.line || ''
-          }
-          
-          console.log('权限验证请求数据:', checkPermissionData)
-          
-          const permissionRes = await post('/api/position/check-permission', checkPermissionData)
-          
-          console.log('权限验证接口返回:', permissionRes)
-          
-          if (permissionRes && permissionRes.allow === true) {
-            console.log('权限验证通过，允许跳转')
-            uni.navigateTo({
-              url: `${permissionRes.pagePath}?id=${order.id}&batchNo=${order.batchNo}&brand=${encodeURIComponent(order.brand)}&number=${encodeURIComponent(order.number)}&yield=${encodeURIComponent(order.yield || '')}`
-            })
-          } else {
-            console.warn('权限验证失败或不允许访问:', permissionRes?.reason || '未知原因')
-            showToastMessage(permissionRes?.reason || '无权限访问该岗位', 'warning')
-            
-            uni.showModal({
-              title: '权限不足',
-              content: permissionRes?.reason || '您没有权限访问该岗位，请确认您的岗位和线组权限。',
-              showCancel: false,
-              success: function() {
-                uni.navigateTo({
-                  url: `/pages/produce/production-info?id=${order.id}&batchNo=${order.batchNo}&brand=${encodeURIComponent(order.brand)}&number=${encodeURIComponent(order.number)}`
-                })
-              }
-            })
-          }
-        } catch (apiError) {
-          console.error('权限验证失败（可能是跨域问题）:', apiError)
-          showToastMessage('权限验证失败，使用默认跳转', 'warning')
-          
-          uni.navigateTo({
-            url: `/pages/produce/production-info?id=${order.id}&batchNo=${order.batchNo}&brand=${encodeURIComponent(order.brand)}&number=${encodeURIComponent(order.number)}`
-          })
-        }
-      } else {
-        console.warn('未识别的用户角色:', res?.role)
-        uni.navigateTo({
-          url: `/pages/produce/production-info?id=${order.id}&batchNo=${order.batchNo}&brand=${encodeURIComponent(order.brand)}&number=${encodeURIComponent(order.number)}`
-        })
-      }
-    } catch (apiError) {
-      console.error('获取用户角色失败（可能是跨域问题）:', apiError)
-      showToastMessage('获取用户角色失败，使用默认角色', 'warning')
-      
-      uni.showModal({
-        title: '角色选择',
-        content: '无法自动获取用户角色，请选择您的角色',
-        confirmText: '管理员(ADMIN)',
-        cancelText: '普通用户(USER)',
-        success: function(res) {
-          if (res.confirm) {
-            uni.navigateTo({
-              url: `/pages/produce/position-verification?id=${order.id}&batchNo=${order.batchNo}&brand=${order.brand}`
-            })
-          } else if (res.cancel) {
-            uni.navigateTo({
-              url: `/pages/produce/box-turning-machine?id=${order.id}&batchNo=${order.batchNo}&brand=${order.brand}`
-            })
-          }
-        }
-      })
-    }
-  } catch (e) {
-    console.error('导航到岗位验证页面失败:', e)
-    uni.showToast({
-      title: '导航失败',
-      icon: 'none'
-    })
-    uni.navigateTo({
-      url: `/pages/produce/position-verification?id=${order.id}&batchNo=${order.batchNo}&brand=${order.brand}`
-    })
   }
 }
 
-// 跳转到三级验证页面（段长专用，按要求跳转指定URL）
+const buildOrderQuery = (order, task) => {
+  const taskParam = task && task.id ? `&taskId=${encodeURIComponent(task.id)}` : ''
+  return `id=${encodeURIComponent(order.id)}&batchNo=${encodeURIComponent(order.batchNo)}` +
+    `&brand=${encodeURIComponent(order.brand || '')}&number=${encodeURIComponent(order.number || '')}` +
+    `&yield=${encodeURIComponent(order.yield || '')}${taskParam}`
+}
+
+const normalizePositionName = (value) => String(value || '')
+  .trim()
+  .replace(/(?:B\/C|[ABC])$/i, '')
+  .replace('片烟入库', '片烟出库')
+  .replace('丝库工/跟班验证员', '丝库')
+
+const navigateToOverview = (order) => {
+  setCurrentOrder(order)
+  uni.navigateTo({
+    url: `/pages/produce/position-verification?${buildOrderQuery(order)}`
+  })
+}
+
+const navigateToPositionVerification = (order) => {
+  if (order.pendingHandover && order.canConfirmHandover) {
+    showToastMessage('请先确认上一班交班', 'warning')
+    return
+  }
+  const tasks = order.tasks || []
+  if (tasks.length === 0) {
+    showToastMessage('当前账号没有可操作的岗位任务', 'warning')
+    return
+  }
+  const userInfo = uni.getStorageSync('userInfo') || {}
+  const positions = [userInfo.position, userInfo.support_position, userInfo.supportPosition]
+    .filter(Boolean)
+    .flatMap(value => String(value).split(','))
+    .map(normalizePositionName)
+    .filter(Boolean)
+  const matchedTasks = tasks.filter(task => positions.includes(task.segmentName))
+  setCurrentOrder(order)
+  if (matchedTasks.length === 1) {
+    const task = matchedTasks[0]
+    uni.navigateTo({
+      url: `${task.pagePath}?${buildOrderQuery(order, task)}`
+    })
+    return
+  }
+  navigateToOverview(order)
+}
+
 const navigateToThreeLevelVerify = (order) => {
-  try {
-    // 保存工单信息到全局，供目标页面使用
-    const app = getApp()
-    if (app && app.globalData) {
-      app.globalData.currentOrder = {
-        id: order.id,
-        batchNo: order.batchNo,
-        brand: order.brand,
-        number: order.number,
-        line: order.line || '',
-        yield: order.yield || ''
+  navigateToOverview(order)
+}
+
+const handleHandover = (order, action) => {
+  const pending = order.pendingHandover || {}
+  const actionText = action === 'initiate' ? '发起交班' : action === 'confirm' ? '确认交班' : '退回交接'
+  uni.showModal({
+    title: actionText,
+    editable: true,
+    placeholderText: action === 'reject' ? '请输入退回原因' : '请输入交班备注（可选）',
+    success: async (res) => {
+      if (!res.confirm) return
+      if (action === 'reject' && !String(res.content || '').trim()) {
+        showToastMessage('退回交接必须填写原因', 'warning')
+        return
+      }
+      try {
+        const payload = { remark: String(res.content || '').trim() }
+        if (action === 'initiate') {
+          await initiateShiftHandover(order.id, payload)
+        } else if (action === 'confirm') {
+          await confirmShiftHandover(order.id, pending.id, payload)
+        } else {
+          await rejectShiftHandover(order.id, pending.id, payload)
+        }
+        showToastMessage(`${actionText}成功`, 'success')
+        await queryWorkOrders()
+      } catch (error) {
+        console.error(`${actionText}失败:`, error)
       }
     }
-    
-    // 按要求拼接跳转URL，所有参数编码处理
-    const targetUrl = `/pages/produce/position-verification?id=${encodeURIComponent(order.id)}&batchNo=${encodeURIComponent(order.batchNo)}&brand=${encodeURIComponent(order.brand)}&number=${encodeURIComponent(order.number)}&yield=${encodeURIComponent(order.yield || '')}`
-    
-    console.log('三级验证跳转URL:', targetUrl)
-    uni.navigateTo({ url: targetUrl })
-    
-    showToastMessage('跳转到三级验证页面', 'success')
-  } catch (error) {
-    console.error('三级验证跳转失败:', error)
-    uni.showToast({
-      title: '跳转失败，请重试',
-      icon: 'none'
-    })
-  }
+  })
 }
 
 // 加载状态
 const loading = ref(false)
 
-// 获取用户信息（原有逻辑）
-const getUserInfo = () => {
-  try {
-    const userId = uni.getStorageSync('userId')
-    if (userId) {
-      return userId
-    }
-  } catch (error) {
-    console.error('获取用户信息失败:', error)
-  }
-}
+let lineInitialized = false
 
-// 查询今日工单（原有完整逻辑）
+const normalizeOrderDetail = (detail) => ({
+  ...(detail.order || {}),
+  line: detail.order?.lineCode || detail.order?.line || '',
+  tasks: detail.tasks || [],
+  pendingHandover: detail.pendingHandover || null,
+  canInitiateHandover: detail.canInitiateHandover === true,
+  canConfirmHandover: detail.canConfirmHandover === true,
+  readOnly: detail.readOnly === true,
+  currentTeamCode: detail.currentTeamCode || '',
+  currentShiftType: detail.currentShiftType || ''
+})
+
 const queryWorkOrders = async () => {
-  // console.log('开始查询工单')
-  
-  const userId = getUserInfo()
-  //console.log('userId类型:', typeof userId, '值:', userId)
-  
-  // 验证userId的有效性
-  if (!userId || userId === 'undefined' || userId === undefined) {
-    console.error('用户ID无效:', userId)
-    showToastMessage('用户信息无效，无法查询工单', 'error')
-    loading.value = false
-    return
-  }
-  
   loading.value = true
   try {
-    // 构造查询参数
-    const queryParams = { id: userId.toString() }
-    console.log('工单查询参数:', queryParams)
-    
-    const res = await get('/api/work/today-work-orders', queryParams)
-    console.log('工单接口返回数据:', res)
-    
-    // 处理不同返回数据格式
-    let orderList = []
-    if (Array.isArray(res)) {
-      orderList = res
-    } else if (res && typeof res === 'object' && Array.isArray(res.list)) {
-      orderList = res.list
-    } else if (res && typeof res === 'object' && res.data && Array.isArray(res.data.list)) {
-      orderList = res.data.list
-    } else {
-      showToastMessage('使用模拟数据', 'info')
+    const details = await getTodayWorkOrders()
+    const orderList = (Array.isArray(details) ? details : []).map(normalizeOrderDetail)
+    if (!lineInitialized && orderList.length > 0 && orderList[0].line) {
+      selectedLine.value = orderList[0].line
+      lineInitialized = true
     }
-    
-    // 根据选中的线组过滤数据
+
     const filteredList = orderList.filter(order => order.line === selectedLine.value)
-    
-    // 排序逻辑：预混柜在前，混丝柜在后，其他按编号排序
+
     const sortedList = filteredList.sort((a, b) => {
-      const aNumber = parseInt(a.number.match(/\d+/)?.[0]) || 0
-      const bNumber = parseInt(b.number.match(/\d+/)?.[0]) || 0
-      
-      const aIsPremix = a.number.includes('预混柜')
-      const bIsPremix = b.number.includes('预混柜')
-      const aIsMixing = a.number.includes('混丝柜')
-      const bIsMixing = b.number.includes('混丝柜')
+      const aNumberText = String(a.number || '')
+      const bNumberText = String(b.number || '')
+      const aNumber = parseInt(aNumberText.match(/\d+/)?.[0]) || 0
+      const bNumber = parseInt(bNumberText.match(/\d+/)?.[0]) || 0
+
+      const aIsPremix = aNumberText.includes('预混柜')
+      const bIsPremix = bNumberText.includes('预混柜')
+      const aIsMixing = aNumberText.includes('混丝柜')
+      const bIsMixing = bNumberText.includes('混丝柜')
       
       if (aIsPremix && !bIsPremix) return -1
       if (!aIsPremix && bIsPremix) return 1
@@ -449,15 +407,15 @@ const queryWorkOrders = async () => {
       
       return aNumber - bNumber
     })
-    
+
     workOrders.value = {
       total: sortedList.length,
       list: sortedList
     }
-    
   } catch (error) {
     console.error('查询今日工单失败:', error)
-    showToastMessage('接口调用失败，显示模拟数据', 'warning')
+    workOrders.value = { total: 0, list: [] }
+    showToastMessage(error?.message || '工单查询失败', 'error')
   } finally {
     loading.value = false
   }
@@ -466,12 +424,6 @@ const queryWorkOrders = async () => {
 // 页面加载时执行查询
 onMounted(() => {
   queryWorkOrders()
-  // 监听用户信息变化（实时更新权限）
-  uni.onStorageChange((res) => {
-    if (res.key === 'userInfo') {
-      userInfo.value = uni.getStorageSync('userInfo') || {}
-    }
-  })
 })
 </script>
 
@@ -735,6 +687,35 @@ onMounted(() => {
   &:active {
     background-color: #096dd9;
   }
+}
+
+.handover-actions {
+  display: flex;
+  gap: 12rpx;
+  padding: 16rpx 20rpx;
+  border-top: 1px solid #ebeef5;
+  background: #fafcff;
+}
+
+.handover-btn {
+  flex: 1;
+  padding: 16rpx 8rpx;
+  border-radius: 6rpx;
+  text-align: center;
+  font-size: 26rpx;
+  color: #fff;
+}
+
+.handover-btn--initiate {
+  background: #409eff;
+}
+
+.handover-btn--confirm {
+  background: #67c23a;
+}
+
+.handover-btn--reject {
+  background: #f56c6c;
 }
 
 .loading,

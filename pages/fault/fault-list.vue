@@ -25,7 +25,7 @@
 	  
 	  <!-- 统计信息 -->
 	  <view class="stats-info" v-if="showStats">
-		<text class="stats-text">共{{ totalCount }}条</text>
+		<text class="stats-text">{{ scopeTitle }} · 共{{ totalCount }}条</text>
 	  </view>
 	</view>
 
@@ -60,7 +60,7 @@
 		>
 		  <u-cell-group>
 			<u-cell
-			  :title="`${item.line} - ${item.section}`"
+			  :title="formatLocation(item)"
 			  :label="item.description"
 			  :isLink="true"
 			  @click="goToDetail(item)"  
@@ -78,6 +78,15 @@
 			  <text class="report-time">上报时间: {{ formatTime(item.reportTime) }}</text>
 			  <text class="reporter">上报人: {{ item.reporterName || '未知' }}</text>
 			</view>
+			<view v-if="canReceiveItem(item)" class="item-actions">
+			  <u-button
+			    type="primary"
+			    size="small"
+			    :text="isQualityItem(item) ? '接收异常' : '接收报警'"
+			    :loading="receivingId === item.id"
+			    @click.stop="receiveItem(item)"
+			  />
+			</view>
 		  </u-cell-group>
 		</view>
         <!-- 上拉加载更多指示器 -->
@@ -93,100 +102,89 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
-import { getFaultListByTypeApi } from '@/api/fault.js'
+import { ref, computed } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import {
+  getFaultListByTypeApi,
+  updateAdminStatusApi,
+  updateFaultStatusApi
+} from '@/api/fault.js'
+import { refreshCurrentUserInfo } from '@/utils/auth'
+import {
+  isElectricianUser,
+  isFaultAdmin,
+  isFaultTeamLeader,
+  isMechanicUser
+} from '@/utils/faultPermission'
 
-// 假设通过页面参数传递维修类型 (electrical / mechanical)
-const repairType = ref('')
-const showMyOnly = ref(false) // 是否只看自己上报的
+const userInfo = ref(uni.getStorageSync('userInfo') || {})
+const isAdmin = computed(() => isFaultAdmin(userInfo.value))
+const isTeamLeader = computed(() => isFaultTeamLeader(userInfo.value))
+const isElectrician = computed(() => isElectricianUser(userInfo.value))
+const isMechanic = computed(() => isMechanicUser(userInfo.value))
 
-const repairTypeTitle = computed(() => {
-  if (role === 'admin') return '所有故障'
-  if (showMyOnly.value) return '我的上报'
-  return repairType.value === 'electrical' ? '电气维修' : '机械维修'
+const scopeTitle = computed(() => {
+  if (isAdmin.value) return '车间全部异常'
+  const teamName = userInfo.value.classes || userInfo.value.className || userInfo.value.class
+  if (isTeamLeader.value) return `${teamName || '本班'}异常`
+  if (isElectrician.value) return '电气设备异常'
+  if (isMechanic.value) return '机械设备异常'
+  return '我的异常上报'
 })
 
-const role = uni.getStorageSync('userInfo').role 
-
-// 故障列表数据
 const faultList = ref([])
-
-// 分页相关
 const currentPage = ref(1)
 const pageSize = 10
-const hasMore = ref(true) // 是否还有更多数据
-
-// 加载状态
+const hasMore = ref(true)
 const loading = ref(false)
-const refreshing = ref(false) // 下拉刷新状态
-const loadStatus = ref('loadmore') // u-loadmore 组件状态: loadmore, loading, nomore
+const refreshing = ref(false)
+const loadStatus = ref('loadmore')
+const activeTab = ref('all')
+const scrollLeft = ref(0)
+const showStats = ref(true)
+const totalCount = ref(0)
+const receivingId = ref(null)
+let firstShow = true
 
-// 分类列表 - 优化版本
 const tabList = computed(() => {
-  const allTabs = [
-    { name: '全部', type: 'all', count: 0 },
-    { name: '设备异常', type: 'device', count: 0 },
-    { name: '质量异常', type: 'quality', count: 0 },
-    { name: '生产异常', type: 'produce', count: 0 }
-  ]
-  
-  // 如果是 electrical 或 mechanical 角色，过滤掉质量和生产异常
-  if (['electrical', 'mechanical'].includes(role)) {
-    return allTabs.filter(tab => 
-      tab.type === 'all' || tab.type === 'device'
-    )
+  const tabs = [{ name: '全部', type: 'all' }]
+  tabs.push({ name: '设备异常', type: 'device' })
+  if (!isElectrician.value && !isMechanic.value) {
+    tabs.push({ name: '质量/生产异常', type: 'produce' })
   }
-  
-  return allTabs
+  return tabs
 })
 
-const activeTab = ref('all') // 当前激活的tab
-const scrollLeft = ref(0) // 横向滚动位置
-const showStats = ref(true) // 是否显示统计信息
-const totalCount = ref(0) // 总条数
-
-// 空状态文本
 const emptyText = computed(() => {
-  if (activeTab.value === 'all') {
-    return '暂无异常信息'
-  }
+  if (activeTab.value === 'all') return '暂无异常信息'
   const currentTab = tabList.value.find(tab => tab.type === activeTab.value)
-  return `暂无${currentTab?.name}`
+  return `暂无${currentTab?.name || '异常信息'}`
 })
 
-// 页面加载时获取参数和初始数据
-onLoad(() => {
-  if (role === 'ADMIN') {
-    repairType.value = 'admin'
-    showMyOnly.value = false
-  } else if (role === 'USER') {
-    repairType.value = 'user'
-    showMyOnly.value = true
-  } else if (['electrical', 'mechanical'].includes(role)) {
-    repairType.value = role
-    showMyOnly.value = false
-  } else {
-    repairType.value = 'electrical'
-    showMyOnly.value = false
-  }
-  
+onLoad(async () => {
+  await refreshUserInfo()
   loadData(true)
 })
 
-// 状态文本映射
+onShow(() => {
+  if (firstShow) {
+    firstShow = false
+    return
+  }
+  loadData(true)
+})
+
 const statusText = (status) => {
   const map = {
-    reported: '待维修',
-    acknowledged: '已确认',
-    progress: '维修中',
-    repaired: '已修复',
+    reported: '待处理',
+    acknowledged: '已接收',
+    progress: '处理中',
+    repaired: '已完成',
     cancelled: '已取消'
   }
   return map[status] || '未知状态'
 }
 
-// 状态类型（用于 u-tag 颜色）
 const statusType = (status) => {
   const types = {
     reported: 'error',
@@ -198,7 +196,6 @@ const statusType = (status) => {
   return types[status] || 'info'
 }
 
-// 格式化时间的函数
 function formatTime(isoString) {
   if (!isoString) return ''
   const date = new Date(isoString)
@@ -210,47 +207,107 @@ function formatTime(isoString) {
   return `${year}-${month}-${day} ${hours}:${minutes}`
 }
 
-// 处理tab点击
+async function refreshUserInfo() {
+  try {
+    const currentUser = await refreshCurrentUserInfo()
+    if (currentUser) {
+      userInfo.value = currentUser
+    }
+  } catch (err) {
+    console.error('刷新当前用户信息失败:', err)
+  }
+}
+
+function formatLocation(item) {
+  const line = item.line ? `${item.line}线` : '线别未维护'
+  const section = item.section || '岗位未维护'
+  return `${line} - ${section}`
+}
+
+function isQualityItem(item) {
+  const type = item.type || ''
+  return type === 'produce' || type === 'quality' || type === 'production'
+}
+
+function canReceiveItem(item) {
+  if (item.status !== 'reported') return false
+  if (isAdmin.value) return true
+  if (isQualityItem(item)) return isTeamLeader.value
+  const type = item.type || ''
+  return (isElectrician.value && type.includes('electrical'))
+    || (isMechanic.value && type.includes('mechanical'))
+}
+
+function receiveItem(item) {
+  if (receivingId.value) return
+  const quality = isQualityItem(item)
+  uni.showModal({
+    content: `确定接收这条${quality ? '质量异常' : '设备异常'}吗？`,
+    success: async (res) => {
+      if (!res.confirm) return
+      receivingId.value = item.id
+      try {
+        const request = {
+          faultId: item.id,
+          status: quality ? 'progress' : 'acknowledged'
+        }
+        if (quality) {
+          await updateAdminStatusApi(request)
+        } else {
+          await updateFaultStatusApi(request)
+        }
+        uni.$u.toast('接收成功')
+        await loadData(true)
+      } catch (err) {
+        console.error('接收异常失败:', err)
+      } finally {
+        receivingId.value = null
+      }
+    }
+  })
+}
+
 function handleTabClick(tab, index) {
   activeTab.value = tab.type
-  // 计算滚动位置，让当前tab尽量居中
   scrollLeft.value = Math.max(0, (index - 1) * 80)
+  hasMore.value = true
   loadData(true)
 }
 
-// 加载数据函数
 async function loadData(isRefresh = false) {
   if (loading.value || (!isRefresh && !hasMore.value)) return
 
+  loading.value = true
   if (isRefresh) {
     currentPage.value = 1
     refreshing.value = true
   } else {
-    loading.value = true
     loadStatus.value = 'loading'
   }
 
   try {
-    const params = {
-      type: repairType.value,
-      faultType: activeTab.value === 'all' ? '' : activeTab.value, // 添加异常类型筛选
-      userId: uni.getStorageSync('userId')
-    }
-    const res = await getFaultListByTypeApi(params)
-    
+    const res = await getFaultListByTypeApi({
+      faultType: activeTab.value === 'all' ? '' : activeTab.value,
+      pageNum: currentPage.value,
+      pageSize
+    })
+    const rows = Array.isArray(res.list) ? res.list : []
+
     if (isRefresh) {
-      faultList.value = res.data || res
+      faultList.value = rows
     } else {
-      faultList.value = [...faultList.value, ...(res.data || res)]
+      const existingIds = new Set(faultList.value.map(item => item.id))
+      faultList.value = [
+        ...faultList.value,
+        ...rows.filter(item => !existingIds.has(item.id))
+      ]
     }
-    
-    // 更新统计信息
-    totalCount.value = faultList.value.length
-    updateTabStats()
-    
+
+    totalCount.value = Number(res.total) || 0
+    hasMore.value = Boolean(res.hasNextPage) || currentPage.value < (Number(res.pages) || 0)
+    loadStatus.value = hasMore.value ? 'loadmore' : 'nomore'
   } catch (err) {
-    console.error('加载数据失败:', err)
-    uni.$u.toast('加载失败')
+    console.error('加载异常列表失败:', err)
     loadStatus.value = 'loadmore'
   } finally {
     loading.value = false
@@ -258,45 +315,28 @@ async function loadData(isRefresh = false) {
   }
 }
 
-// 更新tab统计信息
-function updateTabStats() {
-  // 这里可以根据实际数据更新每个tab的数量
-  tabList.value.forEach(tab => {
-    if (tab.type === 'all') {
-      tab.count = totalCount.value
-    } else {
-      // 实际项目中应该从接口获取每个分类的数量
-      tab.count = Math.floor(Math.random() * 20) // 模拟数据
-    }
-  })
-}
-
-// 下拉刷新
 function onRefresh() {
   loadData(true)
 }
 
-// 上拉触底加载更多
 function onScrollToLower() {
   if (hasMore.value && !loading.value) {
-    currentPage.value++
+    currentPage.value += 1
     loadData()
   }
 }
 
-// 跳转到详情页
 function goToDetail(item) {
-	//console.log(item.type)
-  if(item.type === 'produce' || item.type === 'quality'){
-	uni.navigateTo({
-	  url: `/pages/fault/fault-produce?id=${item.id}`
-	})  
-  }else{
-	  uni.navigateTo({
-		url: `/pages/fault/fault-detail?id=${item.id}`
-	  })
+  const type = item.type || ''
+  if (type === 'produce' || type === 'quality' || type === 'production') {
+    uni.navigateTo({
+      url: `/pages/fault/fault-produce?id=${item.id}`
+    })
+    return
   }
-
+  uni.navigateTo({
+    url: `/pages/fault/fault-detail?id=${item.id}`
+  })
 }
 </script>
 
@@ -407,6 +447,17 @@ function goToDetail(item) {
   padding: 8px 16px 12px 16px;
   font-size: 12px;
   color: #999;
+}
+
+.item-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 16px 12px;
+}
+
+.item-actions :deep(.u-button) {
+  width: 160rpx;
+  margin: 0;
 }
 
 /* 覆盖 u-cell 的默认边距 */

@@ -17,6 +17,21 @@
         </view>
       </view>
 
+      <!-- 工号 -->
+      <view class="form-item">
+        <label class="form-label">工号：</label>
+        <view class="form-content">
+          <u-input
+            v-model="form.employeeId"
+            placeholder="请输入工号"
+            class="full-width"
+            type="text"
+            clearable
+            @input="handleInput('employeeId')"
+          />
+        </view>
+      </view>
+
       <!-- 密码 -->
       <view class="form-item">
         <label class="form-label">密码：</label>
@@ -52,17 +67,65 @@
 
       <!-- 生日 -->
       <view class="form-item">
-        <label class="form-label">出生年月：</label>
+        <label class="form-label">出生日期：</label>
         <view class="form-content">
-          <u-input 
-            v-model="form.birthday" 
-            placeholder="" 
-            class="full-width"
-            type="date"
-            @input="handleInput('birthday')"
-          />
+          <view
+            class="birthday-trigger full-width"
+            :class="{ 'birthday-trigger--placeholder': !form.birthday }"
+            @click="openBirthdayPicker"
+          >
+            <text>{{ form.birthday || '请选择出生日期' }}</text>
+            <u-icon name="calendar" color="#25b579" size="18" />
+          </view>
         </view>
       </view>
+
+      <u-popup
+        :show="showBirthdayPicker"
+        mode="bottom"
+        :round="12"
+        :close-on-click-overlay="true"
+        @close="closeBirthdayPicker"
+      >
+        <view class="birthday-calendar">
+          <view class="birthday-calendar__header">
+            <text class="birthday-calendar__title">选择出生日期</text>
+            <view class="birthday-calendar__actions">
+              <view class="birthday-calendar__year" @click="showBirthdayYearPicker = true">
+                <text>{{ birthdaySelectedYear }}年</text>
+                <u-icon name="arrow-down" size="12" color="#25b579" />
+              </view>
+              <view class="birthday-calendar__close" @click="closeBirthdayPicker">
+                <u-icon name="close" size="18" color="#666" />
+              </view>
+            </view>
+          </view>
+          <u-calendar
+            page-inline
+            :show="true"
+            mode="single"
+            :show-title="false"
+            :show-subtitle="false"
+            :default-date="birthdayCalendarDate"
+            :min-date="birthdayCalendarMin"
+            :max-date="birthdayCalendarMax"
+            :month-num="birthdayMonthCount"
+            color="#25b579"
+            confirm-text="确定"
+            @confirm="onBirthdayConfirm"
+          />
+        </view>
+      </u-popup>
+
+      <u-picker
+        :show="showBirthdayYearPicker"
+        :columns="birthdayYearColumns"
+        :default-index="birthdayYearDefaultIndex"
+        title="选择年份"
+        z-index="10080"
+        @confirm="onBirthdayYearConfirm"
+        @cancel="showBirthdayYearPicker = false"
+      />
 
       <!-- 部门ID -->
       <view class="form-item">
@@ -231,11 +294,14 @@ export default {
       showClassPicker: false,
       showBranchPicker: false,
       showGroupPicker: false,
+      showBirthdayPicker: false,
+      showBirthdayYearPicker: false,
 
       
       // 表单项数据
       form: {
         username: '',
+        employeeId: '',
         password: '',
         phone: '',
         birthday: '', // 新增：生日字段
@@ -248,6 +314,9 @@ export default {
         role: 'user',
         subGroup: ''
       },
+      birthdayCalendarDate: '1990-01-01',
+      birthdaySelectedYear: 1990,
+      maxBirthday: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`,
       
       // 班级选择列
       classColumns: [
@@ -327,6 +396,38 @@ export default {
     // 判断是否需要显示工序段选择
     needShowSection() {
       return this.form.classes === '甲班' || this.form.classes === '乙班'
+    },
+
+    birthdayYearColumns() {
+      const currentYear = Number(this.maxBirthday.slice(0, 4))
+      const years = []
+      for (let year = currentYear; year >= 1950; year -= 1) {
+        years.push(String(year))
+      }
+      return [years]
+    },
+
+    birthdayYearDefaultIndex() {
+      const currentYear = Number(this.maxBirthday.slice(0, 4))
+      return [currentYear - this.birthdaySelectedYear]
+    },
+
+    birthdayCalendarMin() {
+      return `${this.birthdaySelectedYear}-01-01`
+    },
+
+    birthdayCalendarMax() {
+      const yearEnd = `${this.birthdaySelectedYear}-12-31`
+      return yearEnd > this.maxBirthday ? this.maxBirthday : yearEnd
+    },
+
+    // 每次只渲染所选年份，避免为生日一次生成几十年月份
+    birthdayMonthCount() {
+      const currentYear = Number(this.maxBirthday.slice(0, 4))
+      if (this.birthdaySelectedYear < currentYear) {
+        return 12
+      }
+      return Number(this.maxBirthday.slice(5, 7))
     }
   },
   
@@ -369,6 +470,7 @@ export default {
     resetForm() {
       this.form = {
         username: '',
+        employeeId: '',
         password: '',
         phone: '',
         birthday: '', // 新增：重置生日字段
@@ -386,6 +488,55 @@ export default {
       this.selectedPositionsMap = {}
       this.groupColumns = [[]]
       this.subGroupColumns = [[]]
+    },
+
+    openBirthdayPicker() {
+      const birthday = this.normalizeBirthday(this.form.birthday)
+      const currentYear = Number(this.maxBirthday.slice(0, 4))
+      const birthdayYear = birthday ? Number(birthday.slice(0, 4)) : 1990
+      this.birthdaySelectedYear = Math.min(currentYear, Math.max(1950, birthdayYear))
+      this.birthdayCalendarDate = birthday || `${this.birthdaySelectedYear}-01-01`
+      this.showBirthdayPicker = true
+    },
+
+    closeBirthdayPicker() {
+      this.showBirthdayPicker = false
+      this.showBirthdayYearPicker = false
+    },
+
+    onBirthdayYearConfirm(event) {
+      const selectedYear = Number(event.value[0])
+      if (!selectedYear) return
+
+      const birthday = this.normalizeBirthday(this.form.birthday)
+      this.birthdaySelectedYear = selectedYear
+      this.birthdayCalendarDate = birthday && birthday.startsWith(`${selectedYear}-`)
+        ? birthday
+        : `${selectedYear}-01-01`
+      this.showBirthdayYearPicker = false
+    },
+
+    onBirthdayConfirm(selectedDates) {
+      const selectedDate = Array.isArray(selectedDates) ? selectedDates[0] : selectedDates
+      const birthday = this.normalizeBirthday(selectedDate)
+      if (birthday) {
+        this.form.birthday = birthday
+      }
+      this.closeBirthdayPicker()
+      this.registerTip = ''
+    },
+
+    normalizeBirthday(value) {
+      const text = String(value || '').trim().replace(/[./]/g, '-')
+      if (/^\d{8}$/.test(text)) {
+        return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
+      }
+      if (/^\d{7}$/.test(text)) {
+        return `${text.slice(0, 4)}-${text.slice(4, 6).padStart(2, '0')}-${text.slice(6).padStart(2, '0')}`
+      }
+      const match = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
+      if (!match) return ''
+      return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`
     },
     
     // 输入事件：清空提示 + 手机号过滤
@@ -480,6 +631,10 @@ export default {
         this.registerTip = '请输入用户名'
         return
       }
+      if (!this.form.employeeId.trim()) {
+        this.registerTip = '请输入工号'
+        return
+      }
       if (!this.form.password.trim()) {
         this.registerTip = '请输入密码'
         return
@@ -497,7 +652,8 @@ export default {
         return
       }
       // 新增：生日校验
-      if (!this.form.birthday) {
+      const birthday = this.normalizeBirthday(this.form.birthday)
+      if (!birthday) {
         this.registerTip = '请选择生日'
         return
       }
@@ -538,9 +694,10 @@ export default {
       // 明确包含所有可能的字段，并为每个字段提供默认值
       const submitForm = {
         username: this.form.username || '',
+        employeeId: this.form.employeeId.trim(),
         password: this.form.password || '',
         phone: this.form.phone || '',
-        birthday: this.form.birthday || '1900-01-01', // 使用默认日期而非空字符串
+        birthday,
         department: this.form.departmentId === '1' ? '制丝车间' : this.form.departmentId === '2' ? '卷包车间' : '',
         classes: this.form.classes || '',
         section: this.form.sections && this.form.sections.length > 0 ? this.form.sections.join(',') : '-', // 使用'-'代替空字符串
@@ -589,21 +746,21 @@ export default {
           // 检查岗位所属工序段和生产线标识
           if ((this.form.sections.includes('真空回潮段') || this.form.sections.includes('储叶加料段'))) {
             if (position.includes('A')) {
-              line = '叶A';
+              line = 'A';
               mainPosition = position;
               break;
             } else if (position.includes('B')) {
-              line = '叶B';
+              line = 'B';
               mainPosition = position;
               break;
             }
           } else if ((this.form.sections.includes('切丝段') || this.form.sections.includes('掺配加香段'))) {
             if (position.includes('A')) {
-              line = '丝A';
+              line = 'A';
               mainPosition = position;
               break;
             } else if (position.includes('B') || position.includes('C')) {
-              line = '丝B/C';
+              line = 'B/C';
               mainPosition = position;
               break;
             }
@@ -741,6 +898,70 @@ export default {
 :deep(.u-input__input:focus) {
   border-color: #666 !important;
   box-shadow: 0 0 0 2px rgba(102, 102, 102, 0.2) !important;
+}
+
+/* 出生日期选择入口 */
+.birthday-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background-color: #fff;
+  color: #333;
+  cursor: pointer;
+}
+
+.birthday-trigger--placeholder {
+  color: #999;
+}
+
+/* 生日日历：按年切换，避免一次渲染全部月份 */
+.birthday-calendar {
+  background-color: #fff;
+}
+
+.birthday-calendar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.birthday-calendar__title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #333;
+}
+
+.birthday-calendar__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.birthday-calendar__year {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 16px;
+  background-color: #edf9f3;
+  color: #1d9567;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.birthday-calendar__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
 }
 
 /* 适配 u-cell-group 样式 */

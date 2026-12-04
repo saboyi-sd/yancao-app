@@ -4,6 +4,12 @@
       <!-- 替换原来的线路和故障段选择 -->
       <u-cell-group title="报警位置" title-style="font-size: 16px; font-weight: 500;">
         <u-cell
+          title="线别"
+          :value="form.line ? `${form.line}线` : '请选择线别'"
+          :isLink="true"
+          @click="chooseLine"
+        />
+        <u-cell
           title="位置信息"
           :value="locationDesc"
           :border="false"
@@ -39,7 +45,7 @@
           v-model="form.description"
           :placeholder="isFaultMode ? '请详细描述故障现象，如异响、冒烟、无法启动等' : '请简要描述批次质量问题'"
           count
-          maxlength="500"
+	          maxlength="255"
           border="none"
           style="margin: 12px;"
         />
@@ -74,9 +80,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { reportFault } from '@/api/fault';
+import { getFaultLineOptions, reportFault } from '@/api/fault';
 import UploadImage from '@/components/UploadImage.vue';
 
 const uploadRef = ref(null); // 上传组件的ref
@@ -87,6 +93,7 @@ const isFaultMode = ref(true);
 
 // 自动填充的位置信息（用于显示）
 const locationDesc = ref('')
+const lineOptions = ref([])
 
 const userInfo = ref({
   line: '',
@@ -96,6 +103,7 @@ const userInfo = ref({
 
 // 表单数据
 const form = reactive({
+  line: '',
   type: [],        // electrical / mechanical / admin (数组形式支持多选)
   description: '',
   images: []       // 上传的图片列表（对象数组）
@@ -114,26 +122,59 @@ const typeOptions = [
 onLoad((options) => {
   // quality=true 表示质量报警，其他情况默认为故障报警
   isFaultMode.value = !(options.quality === 'true' || options.quality === true);
-  
+  loadUserLocation();
+  loadLineOptions();
   console.log('页面模式:', isFaultMode.value ? '故障报警' : '质量报警');
 })
 
-// 页面加载时自动设置位置描述
-onMounted(() => {
-  const user = uni.getStorageSync('userInfo')
+function loadUserLocation() {
+  const user = uni.getStorageSync('userInfo') || {}
   userInfo.value = {
-    line: user.line || '',
+    line: normalizeLine(user.line),
     section: user.section || '',
     position: user.position || ''
   }
-  if (userInfo.value.line || userInfo.value.section || userInfo.value.position) {
-    locationDesc.value = `${userInfo.value.line}线 - ${userInfo.value.position}岗位 发生问题`
-  } else {
-    // 可选：处理缺失信息的情况
-    locationDesc.value = '未知位置 发生问题'
-    console.warn('用户信息缺失: line, section 或 position')
+  form.line = userInfo.value.line
+  updateLocationDesc()
+}
+
+async function loadLineOptions() {
+  try {
+    const options = await getFaultLineOptions()
+    lineOptions.value = Array.isArray(options) ? options : []
+    if (!form.line && lineOptions.value.length === 1) {
+      form.line = normalizeLine(lineOptions.value[0])
+      updateLocationDesc()
+    }
+  } catch (err) {
+    console.error('加载线别配置失败:', err)
   }
-})
+}
+
+function chooseLine() {
+  if (lineOptions.value.length === 0) {
+    uni.$u.toast('暂无可选线别，请联系管理员维护岗位线别')
+    return
+  }
+  uni.showActionSheet({
+    itemList: lineOptions.value,
+    success: (res) => {
+      form.line = normalizeLine(lineOptions.value[res.tapIndex])
+      updateLocationDesc()
+    }
+  })
+}
+
+function updateLocationDesc() {
+  const lineText = form.line ? `${form.line}线` : '线别未选择'
+  const positionText = userInfo.value.position ? `${userInfo.value.position}岗位` : '岗位未维护'
+  locationDesc.value = `${lineText} - ${positionText} 发生问题`
+}
+
+function normalizeLine(value) {
+  const line = String(value || '').trim()
+  return line.endsWith('线') ? line.slice(0, -1) : line
+}
 
 // 类型选择变化处理
 function onTypeChange(selectedTypes) {
@@ -143,6 +184,10 @@ function onTypeChange(selectedTypes) {
 
 // 表单验证
 function validateForm() {
+  if (!form.line) {
+    uni.$u.toast('请选择线别')
+    return false
+  }
   // 质量报警模式下不需要选择类型，因为固定发送给班长
   if (isFaultMode.value && (!form.type || form.type.length === 0)) {
     uni.$u.toast('请选择维修类型')
@@ -173,10 +218,9 @@ async function handleSubmit() {
     
     // 构建报警数据
     let reportData = {
-      line: userInfo.value.line,
+      line: form.line,
       section: userInfo.value.position,
       description: form.description,
-      reporterId: uni.getStorageSync('userId'),
       imageUrls: imageUrls
     };
     

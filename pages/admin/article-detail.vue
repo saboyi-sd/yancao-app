@@ -7,9 +7,7 @@
         <text class="back-text">返回</text>
       </view>
       <view class="nav-title">文章详情</view>
-      <view class="nav-right">
-        <text class="action-btn" @click="handleMore">⋮</text>
-      </view>
+      <view class="nav-right"></view>
     </view>
 
     <!-- 加载状态 -->
@@ -24,7 +22,7 @@
     </view>
 
     <!-- 内容区域 -->
-    <scroll-view v-else class="content-scroll" scroll-y @scroll="onScroll">
+    <scroll-view v-else class="content-scroll" scroll-y>
 
       <!-- 文章头部信息 -->
       <view class="article-header">
@@ -54,54 +52,11 @@
       </view>
     </scroll-view>
 
-    <!-- 底部操作栏 -->
-    <view class="bottom-actions">
-      <view class="action-btn" @click="handleLike">
-        <text class="btn-icon">{{ isLiked ? '❤️' : '🤍' }}</text>
-        <text class="btn-text">{{ likeCount }}</text>
-      </view>
-      <view class="action-btn" @click="handleShare">
-        <text class="btn-icon">↗️</text>
-        <text class="btn-text">分享</text>
-      </view>
-      <view class="action-btn" @click="handleComment">
-        <text class="btn-icon">💬</text>
-        <text class="btn-text">评论</text>
-      </view>
-    </view>
-
-    <!-- 操作菜单 -->
-    <uni-popup ref="actionPopup" type="bottom">
-      <view class="action-popup">
-        <view class="popup-item" @click="handleEdit">
-          <text class="popup-icon">✏️</text>
-          <text class="popup-text">编辑文章</text>
-        </view>
-        <view class="popup-item" @click="handleDelete">
-          <text class="popup-icon">🗑️</text>
-          <text class="popup-text">删除文章</text>
-        </view>
-        <view class="popup-item" @click="handleCopyLink">
-          <text class="popup-icon">🔗</text>
-          <text class="popup-text">复制链接</text>
-        </view>
-        <button class="cancel-btn" @click="closeActionPopup">取消</button>
-      </view>
-    </uni-popup>
-
-    <!-- 回到顶部按钮 -->
-    <view 
-      class="back-to-top" 
-      :class="{ show: showBackToTop }"
-      @click="scrollToTop"
-    >
-      <text class="top-icon">↑</text>
-    </view>
   </view>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getArticleDetail } from '@/api/notice.js'
 
@@ -119,13 +74,6 @@ const article = reactive({
   imageCount: 0,
   images: []
 })
-const isLiked = ref(false)
-const likeCount = ref(0)
-const showBackToTop = ref(false)
-
-// 组件引用
-const actionPopup = ref(null)
-
 // 计算属性
 const processedContent = computed(() => {
   if (!article.content) return ''
@@ -153,6 +101,31 @@ const processedContent = computed(() => {
   processed = processed.replace(
     /<h2/gi, 
     '<h2 style="font-size:18px;font-weight:bold;margin:18px 0 9px 0;border-left:3px solid #34c759;padding-left:10px;"'
+  )
+
+  processed = processed.replace(
+    /<h3/gi,
+    '<h3 style="font-size:17px;font-weight:bold;margin:16px 0 8px 0;color:#333;"'
+  )
+
+  processed = processed.replace(
+    /<blockquote/gi,
+    '<blockquote style="margin:14px 0;padding:10px 14px;border-left:4px solid #007aff;background:#f5f7fa;color:#606266;"'
+  )
+
+  processed = processed.replace(
+    /<ul/gi,
+    '<ul style="margin:12px 0;padding-left:24px;line-height:1.8;"'
+  )
+
+  processed = processed.replace(
+    /<ol/gi,
+    '<ol style="margin:12px 0;padding-left:24px;line-height:1.8;"'
+  )
+
+  processed = processed.replace(
+    /<a /gi,
+    '<a style="color:#007aff;text-decoration:none;" '
   )
   
   return processed
@@ -195,8 +168,8 @@ const fetchArticleDetail = async () => {
           content: response.content,
           coverImage: response.coverImage,
           createTime: response.createTime,
-          viewCount: 0,
-          imageCount: 1,
+          viewCount: response.viewCount || 0,
+          imageCount: response.imageCount || 0,
         })
 	
     // 更新点赞信息
@@ -227,100 +200,6 @@ const extractImagesFromContent = (html) => {
 
 const goBack = () => {
   uni.navigateBack()
-}
-
-const onScroll = (e) => {
-  const scrollTop = e.detail.scrollTop
-  showBackToTop.value = scrollTop > 400
-}
-
-const scrollToTop = () => {
-  uni.pageScrollTo({
-    scrollTop: 0,
-    duration: 300
-  })
-}
-
-const handleMore = () => {
-  actionPopup.value.open()
-}
-
-const closeActionPopup = () => {
-  actionPopup.value.close()
-}
-
-const handleLike = async () => {
-  try {
-    const response = await likeArticle(article.id)
-    isLiked.value = response.data.liked
-    likeCount.value = response.data.likeCount
-  } catch (error) {
-    uni.showToast({ title: '操作失败', icon: 'none' })
-    console.error('点赞操作失败:', error)
-  }
-}
-
-const handleShare = () => {
-  uni.share({
-    provider: 'weixin',
-    scene: 'WXSceneSession',
-    type: 0,
-    title: article.title,
-    summary: article.content.replace(/<[^>]+>/g, '').substring(0, 50) + '...',
-    href: window.location.href,
-    success: () => {
-      uni.showToast({ title: '分享成功', icon: 'success' })
-    },
-    fail: (err) => {
-      console.error('分享失败:', err)
-    }
-  })
-}
-
-const handleComment = () => {
-  uni.navigateTo({
-    url: `/pages/article/comments?id=${article.id}`
-  })
-}
-
-const handleEdit = () => {
-  uni.navigateTo({
-    url: `/pages/admin/editor?id=${article.id}`
-  })
-  closeActionPopup()
-}
-
-const handleDelete = () => {
-  uni.showModal({
-    title: '确认删除',
-    content: '确定要删除这篇文章吗？此操作不可恢复。',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await deleteArticle(article.id)
-          uni.showToast({ title: '删除成功', icon: 'success' })
-          setTimeout(() => {
-            uni.navigateBack()
-          }, 1500)
-        } catch (error) {
-          uni.showToast({ title: '删除失败', icon: 'none' })
-          console.error('删除文章失败:', error)
-        }
-      }
-    }
-  })
-  closeActionPopup()
-}
-
-const handleCopyLink = () => {
-  const link = `${window.location.origin}/pages/article/detail?id=${article.id}`
-  uni.setClipboardData({
-    data: link,
-    success: () => {
-      uni.showToast({ title: '链接已复制', icon: 'success' })
-    }
-  })
-  closeActionPopup()
 }
 
 const previewImage = (url) => {

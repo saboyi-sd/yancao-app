@@ -17,7 +17,7 @@
       />
       <!-- 删除按钮：非外部图片或外部图片加载失败时显示 -->
       <button 
-        v-if="!item.isExternal || item.loadError" 
+        v-if="!item.isExternal || item.loadError || allowExternalRemove" 
         class="delete-btn" 
         @click.stop="removeFile(index)"
       >
@@ -53,6 +53,8 @@
 
 <script setup>
 import { ref, computed } from 'vue';
+import { getUploadUrl } from '@/utils/serverConfig.js';
+import { getAuthHeader } from '@/utils/auth.js';
 
 const props = defineProps({
   maxCount: {
@@ -72,6 +74,10 @@ const props = defineProps({
   externalImages: {
     type: Array,
     default: () => []
+  },
+  allowExternalRemove: {
+    type: Boolean,
+    default: false
   }
 });
 
@@ -82,8 +88,7 @@ const localFiles = ref([]);
 // 外部设置的图片列表
 const externalFiles = ref([]);
 
-const BASE_URL = 'http://192.168.3.185:8081/api';
-const fullUploadUrl = computed(() => props.uploadUrl || `${BASE_URL}/upload`);
+const fullUploadUrl = computed(() => props.uploadUrl || getUploadUrl());
 
 // 计算属性：合并显示的文件列表
 const displayFiles = computed(() => {
@@ -246,8 +251,11 @@ const removeFile = (index) => {
       // 允许删除加载失败的外部图片
       externalFiles.value.splice(index, 1);
       emit('remove', { type: 'external', index: index });
+    } else if (props.allowExternalRemove) {
+      externalFiles.value.splice(index, 1);
+      emit('remove', { type: 'external', index });
     } else {
-      // 正常的外部图片不允许删除
+      // 默认保留正常的外部图片，避免影响其他页面回显
       uni.showToast({
         title: '正常的外部图片不可删除',
         icon: 'none'
@@ -278,6 +286,7 @@ const triggerUpload = async () => {
         url: fullUploadUrl.value,
         filePath: file.localFilePath,
         name: 'file',
+        header: getAuthHeader(),
         formData: { type: 'image' },
         onProgress: (res) => {
           // 更新上传进度

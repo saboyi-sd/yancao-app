@@ -26,7 +26,7 @@
             class="position-item" 
             v-for="(position, index) in positions" 
             :key="index"
-            @click="handleNavigate(position.path)"
+            @click="handleNavigate(position)"
           >
             <!-- 第一行：名称 + 动态进度文本（分子=数据库data_count，分母=岗位自定义totalCount） -->
             <view class="item-row first-row">
@@ -35,56 +35,20 @@
               <view 
                 :class="['position-status', 
                   position.hasCurrentBatchStatus ? 'verified' : 'unverified',
-                  position.dataCount === position.totalCount ? 'completed-green' : ''
+                  position.verificationStatus === 'COMPLETED' || position.dataCount >= position.totalCount
+                    ? 'completed-green'
+                    : ''
                 ]"
               >
                 {{ getVerificationProgress(position) }}
               </view>
             </view>
 
-            <!-- 第二行：4级验证（基于current_step + 已完成状态动态变色） -->
+            <!-- 第二行：审批状态与内容点进度分开显示 -->
             <view class="item-row second-row">
-              <view class="verification-levels">
-                <!-- 1级验证：已完成（dataCount===totalCount） 或 currentStep>=1 变绿 -->
-                <view class="verification-level">
-                  <view 
-                    :class="['level-number', 
-                      { 'completed': isLevel1Completed(position) }
-                    ]"
-                  >
-                    1级验证
-                  </view>
-                </view>
-                <!-- 2级验证：current_step >= 2 变绿 -->
-                <view class="verification-level">
-                  <view 
-                    :class="['level-number', 
-                      { 'completed': getIsLevelCompleted(position, 2) }
-                    ]"
-                  >
-                    2级验证
-                  </view>
-                </view>
-                <!-- 3级验证：current_step >= 3 变绿 -->
-                <view class="verification-level">
-                  <view 
-                    :class="['level-number', 
-                      { 'completed': getIsLevelCompleted(position, 3) }
-                    ]"
-                  >
-                    3级验证
-                  </view>
-                </view>
-                <!-- 4级验证：current_step >= 4 变绿 -->
-                <view class="verification-level">
-                  <view 
-                    :class="['level-number', 
-                      { 'completed': getIsLevelCompleted(position, 4) }
-                    ]"
-                  >
-                    4级验证
-                  </view>
-                </view>
+              <text class="approval-label">审批状态</text>
+              <view :class="['approval-status', approvalStatusClass(position)]">
+                {{ getApprovalStatusText(position) }}
               </view>
             </view>
           </view>
@@ -96,358 +60,121 @@
 </template>
 
 <script setup>
-import { ref, onMounted, reactive } from 'vue'
-import { byBatchIdAndSegment } from '@/api/production.js'
+import { reactive } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
+import { getWorkOrderDetail, getWorkOrderDetailByBatch } from '@/api/production.js'
 
-// 工单信息（当前批次+品牌）
 const orderInfo = reactive({
   id: '',
   batchNo: '',
   brand: '',
   line: '',
   yield: '',
-  createTime: '',
   remark: '',
   number: ''
 })
 
-// 页面加载时获取URL参数
-onMounted(async () => {
-  // 从URL参数获取订单信息
-  const pages = getCurrentPages()
-  const currentPage = pages[pages.length - 1]
-  const options = currentPage.options || {}
-  
-  // 从URL参数更新orderInfo
-  if (options.id) orderInfo.id = decodeURIComponent(options.id)
-  if (options.batchNo) orderInfo.batchNo = decodeURIComponent(options.batchNo)
-  if (options.brand) orderInfo.brand = decodeURIComponent(options.brand)
-  if (options.number) orderInfo.number = decodeURIComponent(options.number)
-  if (options.yield) orderInfo.yield = decodeURIComponent(options.yield)
-  
-  console.log('position-verification - URL参数获取到的订单信息:', orderInfo)
-  
-  // 尝试从全局获取数据（作为补充）
-  let success = getDataFromGlobal()
-  if (!success) setTimeout(getDataFromGlobal, 300)
-  
-  setTimeout(async () => {
-    if (!orderInfo.batchNo) return
+const positions = reactive([])
 
-    try {
-      for (const position of positions) {
-        try {
-          const result = await byBatchIdAndSegment(orderInfo.batchNo, position.segment)
-          if (result) {
-            position.hasCurrentBatchStatus = true
-            position.verificationStatus = result.verificationResult?.status || ''
-            position.currentStep = result.verificationResult?.current_step || 0
-            position.dataCount = result.dataCount || 0 // 注意接口字段（是dataCount还是data_count）
-            
-            // 调试日志
-            console.log(`岗位：${position.name}`)
-            console.log(`  - 进度：${position.dataCount}/${position.totalCount}`)
-            console.log(`  - currentStep：${position.currentStep}`)
-          }
-        } catch (error) {
-          console.error(`查询${position.name}验证状态失败:`, error)
-          position.hasCurrentBatchStatus = false
-          position.dataCount = 0
-          position.currentStep = 0
-        }
-      }
-    } catch (e) {
-      console.error('查询验证状态失败:', e)
-    }
-  }, 500)
+const statusStepMap = {
+  PENDING: 0,
+  OPERATOR_SUBMITTED: 1,
+  SECTION_APPROVED: 2,
+  FOLLOWER_VERIFIED: 3,
+  COMPLETED: 4,
+  EXCEPTION: 0
+}
+
+const getVerificationProgress = (position) => {
+  const dataCount = Number(position.dataCount || 0)
+  const totalCount = Number(position.totalCount || 0)
+  const suffix = dataCount <= 0
+    ? '未上传'
+    : dataCount >= totalCount
+      ? '内容已齐'
+      : '已上传'
+  return `${dataCount}/${totalCount} ${suffix}`
+}
+
+const getApprovalStatusText = (position) => {
+  const statusMap = {
+    PENDING: '待提交内容',
+    OPERATOR_SUBMITTED: '待段长验证',
+    SECTION_APPROVED: '待跟班验证',
+    FOLLOWER_VERIFIED: '待车间验证',
+    COMPLETED: '验证完成',
+    EXCEPTION: '验证异常'
+  }
+  return statusMap[position.verificationStatus] || '待提交内容'
+}
+
+const approvalStatusClass = (position) => ({
+  completed: position.verificationStatus === 'COMPLETED',
+  exception: position.verificationStatus === 'EXCEPTION',
+  pending: !position.verificationStatus || position.verificationStatus === 'PENDING'
 })
 
-// 岗位验证状态数据（每个岗位配置：自定义分母totalCount + 接口返回的分子dataCount）
-const positions = reactive([
-  {
-    name: '片烟出库',
-    segment: '片烟出库',
-    path: 'strip-tobacco-warehousing',
-    verificationStatus: '', 
-    currentStep: 0,         
-    hasCurrentBatchStatus: false,
-    totalCount: 2, 
-    dataCount: 0 
-  },
-  {
-    name: '机械手',
-    segment: '机械手',
-    path: 'robot-arm',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 3, 
-    dataCount: 0
-  },
-   {
-    name: '切片机',
-    segment: '切片机',
-    path: 'slicing-machine',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 4, 
-    dataCount: 0
-  },
-  {
-    name: '真空回潮',
-    segment: '真空回潮',
-    path: 'vacuum-reconditioning',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 2, 
-    dataCount: 0
-  },
- 
-  {
-    name: '翻箱机',
-    segment: '翻箱机',
-    path: 'box-turning-machine',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 2, 
-    dataCount: 0
-  },
-  {
-    name: '松散回潮',
-    segment: '松散回潮',
-    path: 'loose-moisture',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 3, 
-    dataCount: 0
-  },
-  {
-    name: '激光除杂',
-    segment: '激光除杂',
-    path: 'laser-cleaning',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 2, 
-    dataCount: 0
-  },
-  {
-    name: '预混柜',
-    segment: '预混柜',
-    path: 'pre-mix-cabinet',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 6, 
-    dataCount: 0
-  },
-  {
-    name: '加料机',
-    segment: '加料机',
-    path: 'feeding-machine',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 3, 
-    dataCount: 0
-  },
-  {
-    name: '储叶柜',
-    segment: '储叶柜',
-    path: 'leaf-storage-cabinet',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 2, 
-    dataCount: 0
-  },
-  {
-    name: '增温增湿',
-    segment: '增温增湿',
-    path: 'temperature-humidity',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 3, 
-    dataCount: 0
-  },
-  {
-    name: '切丝机',
-    segment: '切丝机',
-    path: 'cutting-machine',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 2, 
-    dataCount: 0
-  },
-  {
-    name: '烘丝机',
-    segment: '烘丝机',
-    path: 'drying-machine',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 5, 
-    dataCount: 0
-  },
-  {
-    name: '膨化烟丝掺对',
-    segment: '膨化烟丝',
-    path: 'expanded-tobacco',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 3, 
-    dataCount: 0
-  },
-  {
-    name: '加香机',
-    segment: '加香机',
-    path: 'flavoring-machine',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 7, 
-    dataCount: 0
-  },
-  {
-    name: '残烟丝',
-    segment: '残烟丝',
-    path: 'residual-tobacco',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 3, 
-    dataCount: 0
-  },
-  {
-    name: '混丝柜',
-    segment: '混丝柜',
-    path: 'silk-mixing-cabinet',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 3, 
-    dataCount: 0
-  },
-  {
-    name: '装箱站',
-    segment: '装箱站',
-    path: 'packing-station',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 3, 
-    dataCount: 0
-  },
-  {
-    name: '丝库',
-    segment: '丝库',
-    path: 'silk-storage',
-    verificationStatus: '',
-    currentStep: 0,
-    hasCurrentBatchStatus: false,
-    totalCount: 2, 
-    dataCount: 0
+const handleNavigate = (position) => {
+  const app = getApp()
+  if (app && app.globalData) {
+    app.globalData.currentOrder = { ...orderInfo }
   }
-])
-
-// 动态生成进度文本
-const getVerificationProgress = (position) => {
-  if (!position.hasCurrentBatchStatus) {
-    return `0/${position.totalCount} 未验证`
-  }
-  const { dataCount, totalCount } = position
-  const statusText = dataCount >= totalCount ? '已完成' : '已验证'
-  return `${dataCount}/${totalCount} ${statusText}`
+  const query = `id=${encodeURIComponent(orderInfo.id)}&batchNo=${encodeURIComponent(orderInfo.batchNo)}` +
+    `&brand=${encodeURIComponent(orderInfo.brand || '')}&number=${encodeURIComponent(orderInfo.number || '')}` +
+    `&yield=${encodeURIComponent(orderInfo.yield || '')}&taskId=${encodeURIComponent(position.taskId || '')}`
+  uni.navigateTo({
+    url: `${position.path}?${query}`
+  })
 }
 
-// 1级验证单独判断：已完成（dataCount===totalCount） 或 currentStep>=1 都变绿
-const isLevel1Completed = (position) => {
-  if (!position.hasCurrentBatchStatus) return false
-  // 条件：已完成 或 currentStep>=1
-  return position.dataCount === position.totalCount || position.currentStep >= 1
-}
-
-// 2-4级验证判断：currentStep >= 等级
-const getIsLevelCompleted = (position, level) => {
-  if (!position.hasCurrentBatchStatus) return false
-  return position.currentStep >= level
-}
-
-// 统一导航处理
-const handleNavigate = (path) => {
-  try {
-    const app = getApp()
-    if (app && app.globalData) {
-      app.globalData.currentOrder = { ...orderInfo }
+const loadOrder = async (options = {}) => {
+  orderInfo.id = options.id ? decodeURIComponent(options.id) : ''
+  orderInfo.batchNo = options.batchNo ? decodeURIComponent(options.batchNo) : ''
+  orderInfo.brand = options.brand ? decodeURIComponent(options.brand) : ''
+  orderInfo.number = options.number ? decodeURIComponent(options.number) : ''
+  orderInfo.yield = options.yield ? decodeURIComponent(options.yield) : ''
+  if (!orderInfo.id) {
+    const globalOrder = getApp()?.globalData?.currentOrder
+    if (globalOrder?.id) {
+      orderInfo.id = String(globalOrder.id)
+      orderInfo.batchNo = globalOrder.batchNo || orderInfo.batchNo
+      orderInfo.brand = globalOrder.brand || orderInfo.brand
+      orderInfo.number = globalOrder.number || orderInfo.number
+      orderInfo.yield = globalOrder.yield || orderInfo.yield
     }
-    uni.navigateTo({
-      url: `/pages/position/${path}?id=${encodeURIComponent(orderInfo.id)}&batchNo=${encodeURIComponent(orderInfo.batchNo)}&brand=${encodeURIComponent(orderInfo.brand)}&number=${encodeURIComponent(orderInfo.number)}&yield=${encodeURIComponent(orderInfo.yield || '')}`
+  }
+  if (!orderInfo.id && !orderInfo.batchNo) {
+    uni.showToast({ title: '工单参数缺失，请返回后重新进入', icon: 'none' })
+    return
+  }
+  const detail = orderInfo.id
+    ? await getWorkOrderDetail(orderInfo.id)
+    : await getWorkOrderDetailByBatch(orderInfo.batchNo)
+  if (detail?.order) {
+    Object.assign(orderInfo, detail.order)
+    orderInfo.id = String(detail.order.id || orderInfo.id)
+  }
+  positions.splice(0, positions.length)
+  ;(detail?.tasks || []).forEach(task => {
+    positions.push({
+      taskId: task.id,
+      name: task.segmentName,
+      pagePath: task.pagePath,
+      path: task.pagePath,
+      verificationStatus: task.status || 'PENDING',
+      currentStep: statusStepMap[task.status] || 0,
+      hasCurrentBatchStatus: task.status !== 'PENDING',
+      totalCount: task.requiredCount || 1,
+      dataCount: task.dataCount || 0
     })
-  } catch (error) {
-    console.error('导航失败:', error)
-    uni.showToast({ title: '导航失败', icon: 'error' })
-  }
+  })
 }
 
-// 从全局获取当前批次信息
-const getDataFromGlobal = () => {
-  try {
-    const app = getApp()
-    if (app && app.globalData && app.globalData.currentOrder) {
-      Object.keys(app.globalData.currentOrder).forEach(key => {
-        if (orderInfo.hasOwnProperty(key)) orderInfo[key] = app.globalData.currentOrder[key]
-      })
-      return true
-    }
-    return false
-  } catch (e) {
-    console.error('获取全局状态失败:', e)
-    return false
-  }
-}
-
-// 组件挂载时：查询当前批次下对应segment岗位的状态
-onMounted(async () => {
-  console.log('position-verification页面加载')
-  let success = getDataFromGlobal()
-  if (!success) setTimeout(getDataFromGlobal, 300)
-  
-  setTimeout(async () => {
-    if (!orderInfo.batchNo) return
-
-    try {
-      for (const position of positions) {
-        try {
-          const result = await byBatchIdAndSegment(orderInfo.batchNo, position.segment)
-          if (result) {
-            position.hasCurrentBatchStatus = true
-            position.verificationStatus = result.verificationResult?.status || ''
-            position.currentStep = result.verificationResult?.current_step || 0
-            position.dataCount = result.dataCount || 0 // 注意接口字段（是dataCount还是data_count）
-            
-            // 调试日志
-            // console.log(`岗位：${position.name}`)
-            // console.log(`  - 进度：${position.dataCount}/${position.totalCount}`)
-            // console.log(`  - currentStep：${position.currentStep}`)
-          }
-        } catch (error) {
-          console.error(`查询${position.name}验证状态失败:`, error)
-          position.hasCurrentBatchStatus = false
-          position.dataCount = 0
-          position.currentStep = 0
-        }
-      }
-    } catch (e) {
-      console.error('查询验证状态失败:', e)
-    }
-  }, 500)
+onLoad((options) => {
+  loadOrder(options || {}).catch(error => {
+    console.error('查询工单验证状态失败:', error)
+    uni.showToast({ title: error?.message || '查询失败', icon: 'none' })
+  })
 })
 </script>
 
@@ -546,13 +273,43 @@ onMounted(async () => {
 }
 
 .second-row {
-  justify-content: flex-start;
+  justify-content: space-between;
+  gap: 20rpx;
+  padding-top: 12rpx;
 }
 
 .item-name {
   font-size: 32rpx;
   font-weight: 500;
   color: #303133;
+}
+
+.approval-label {
+  color: #909399;
+  font-size: 24rpx;
+}
+
+.approval-status {
+  padding: 6rpx 16rpx;
+  border-radius: 16rpx;
+  font-size: 23rpx;
+  background-color: #f4f4f5;
+  color: #909399;
+}
+
+.approval-status.pending {
+  background-color: #f4f4f5;
+  color: #909399;
+}
+
+.approval-status.completed {
+  background-color: #f0f9eb;
+  color: #67c23a;
+}
+
+.approval-status.exception {
+  background-color: #fef0f0;
+  color: #f56c6c;
 }
 
 /* 岗位状态样式 */

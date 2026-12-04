@@ -1,5 +1,6 @@
 // @/utils/upload.js
 // 专用于处理带文件上传的表单（如故障报警）
+import { getApiUrl } from './serverConfig.js';
 
 /**
  * 一次请求上传多个文件 + 表单数据（适用于 H5、App）
@@ -107,15 +108,5 @@ function ensureFullUrl(relativeOrFullUrl) {
     return relativeOrFullUrl;
   }
 
-  // #ifdef H5
-  // H5 平台：开发环境指向本地后端
-  const isDev = process.env.NODE_ENV === 'development';
-  const baseUrl = isDev ? 'http://127.0.0.1:8081' : 'https://your-production-api.com';
-   return baseUrl + (relativeOrFullUrl.startsWith('/') ? '' : '/') + relativeOrFullUrl;
-  // #endif
-
-  // #ifndef H5
-  // 小程序/App 等平台使用相对路径（由 native 层处理）
-  return relativeOrFullUrl;
-  // #endif
+  return getApiUrl(relativeOrFullUrl);
 }

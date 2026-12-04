@@ -51,7 +51,7 @@ export default {
           await mqttClient.connect()
           
           // 自动订阅主题
-          await mqttClient.subscribe(`user/${userId}/notice`, (message) => {
+          await mqttClient.subscribe(`workshop/${userId}/notice`, (message) => {
             console.log('自动登录后收到消息:', message)
           })
           

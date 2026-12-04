@@ -43,6 +43,8 @@
         <view class="form-item">
           <view class="form-label required">
             <text>界面验证</text>
+            <text v-if="brandInfo.flavorCode" class="brand-info"> (加香编码: {{ brandInfo.flavorCode }})</text>
+            <text v-if="brandInfo.flavorRatio" class="brand-info"> (加香比例: {{ brandInfo.flavorRatio }})</text>
           </view>
           <upload-image
             ref="interfaceVerifyRef"
@@ -309,7 +311,9 @@ import { ref, reactive, nextTick, computed } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import UploadImage from '@/components/UploadImage.vue';
 import VerifyButton from '@/components/VerifyButton.vue';
-import { submitMaterialCheck, byBatchIdAndSegment, insertTobaccoDustStats, queryTobaccoDustStatsByBatchNo } from '@/api/production.js';
+import { submitMaterialCheck, byBatchIdAndSegment, 
+  insertTobaccoDustStats, queryTobaccoDustStatsByBatchNo, getBrandVersion
+ } from '@/api/production.js';
 import { formatDate } from '@/utils/date.js';
   
   // 实现烟沫统计提交方法
@@ -363,11 +367,10 @@ import { formatDate } from '@/utils/date.js';
         segment: '加香机'
       }
       
-      console.log('烟沫统计提交数据:', tobaccoDustData);
+  
       
       // 调用API提交数据
       const res = await insertTobaccoDustStats(tobaccoDustData);
-      console.log('烟沫统计提交数据响应:', res);
       // 处理响应 - 由于request.js直接返回业务数据，我们假设成功返回任何非错误值
       // 这里简化处理，因为API成功时不会抛出错误
       uni.showToast({ title: '提交成功', icon: 'success' });
@@ -417,6 +420,9 @@ const myOrder = ref({
   number: '',
   yield: ''
 });
+
+// 品牌信息（加香编码和加料编码）
+const brandInfo = ref({});
 
 // 全局已提交数据（核心：存储所有模块已提交的内容）
 const submittedGlobalData = ref({
@@ -540,6 +546,9 @@ onLoad(async (options) => {
     // 确保传递正确的批次号参数
     await queryAndDisplayTobaccoDustStats(myOrder.value.batchNo);
   }
+
+  const info = await getBrandVersion(myOrder.value.batchNo);
+  brandInfo.value = info;
 });
 
 // 从全局状态获取数据的函数
@@ -660,12 +669,9 @@ const queryAndDisplayTobaccoDustStats = async (batchNo) => {
     uni.showLoading({ title: '查询中...' });
     
     // 调用API查询数据
-    console.log('准备调用API，批次号参数:', { batchNo: batchNo, segment: '加香机' });
-    const result = await queryTobaccoDustStatsByBatchNo({ batchNo, segment: '加香机' });
-    console.log('查询结果类型:', typeof result);
-    console.log('查询结果是否为数组:', Array.isArray(result));
-    console.log('查询结果:', result);
-    console.log('查询结果长度:', Array.isArray(result) ? result.length : 'N/A');
+
+    //const result = await queryTobaccoDustStatsByBatchNo({ batchNo, segment: '加香机' });
+    
     
     // 检查结果格式
     if (Array.isArray(result) && result.length > 0) {
@@ -1089,5 +1095,13 @@ const handleValidate = (data) => {
   text-align: left !important;
   justify-content: flex-start !important;
   padding-left: 0 !important;
+}
+
+/* 品牌信息样式 */
+.brand-info {
+  font-size: 24rpx;
+  color: #F53F3F;
+  margin-left: 8rpx;
+  font-weight: 500;
 }
 </style>
